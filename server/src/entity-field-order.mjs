@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { PageIssue } from './page-issues.mjs';
 
 export const entityFieldChangeSchema = {
 	type: 'object', additionalProperties: false,
@@ -26,17 +27,17 @@ export function validateEntityFieldReplacement(change, args, page, current, sche
 	if (!current || args.id !== change.id || current.id !== change.id ||
 		page.title !== change.titel || current.pageId !== page.pageId ||
 		current.schema?.id !== change.schema || schema?.id !== change.schema) {
-		throw new Error('Seite, Entität oder Schema weicht vom freigegebenen Auftrag ab.');
+		throw new PageIssue('Seite, Entität oder Schema weicht vom freigegebenen Auftrag ab.');
 	}
 	if (args.baseRevisionId !== page.revision.revisionId || args.fieldKeyVersion !== current.fieldKeyVersion)
-		throw new Error('Seitenrevision oder Feldstand hat sich geändert.');
+		throw new PageIssue('Seitenrevision oder Feldstand hat sich geändert.');
 	const properties = schema.propertyDefinitions;
 	const field = properties && Object.hasOwn(properties, change.feld) ? properties[change.feld] : undefined;
 	if (field?.type !== change.propertyType)
-		throw new Error('Das freigegebene Feld fehlt oder sein Typ wurde geändert.');
+		throw new PageIssue('Das freigegebene Feld fehlt oder sein Typ wurde geändert.');
 	const previous = current.statements[change.feld];
 	if (previous && previous.propertyType !== change.propertyType)
-		throw new Error('Der gespeicherte Feldtyp weicht vom aktuellen Schema ab.');
+		throw new PageIssue('Der gespeicherte Feldtyp weicht vom aktuellen Schema ab.');
 	let value = change.value;
 	if (change.operation === 'hinzufuegen') {
 		if (!field.multiple || !Array.isArray(value) || !value.length ||

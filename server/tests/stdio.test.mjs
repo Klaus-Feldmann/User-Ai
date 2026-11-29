@@ -92,7 +92,7 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	const approved = (await waitingForDecision).structuredContent;
 	assert.equal(approved.connected, true);
 	assert.equal(approved.approval, 'new');
-	assert.equal(approved.serverVersion, '0.1.1');
+	assert.equal(approved.serverVersion, '0.2.1');
 	assert.match(approved.serverInstance, /^[0-9a-f-]{36}$/);
 	assert.equal(waiting.structuredContent.serverInstance, approved.serverInstance);
 	assert.equal((await call('uai-connect')).structuredContent.approval, 'reused');
@@ -188,8 +188,11 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	assert.ok((await call('sws-update-subject', { ...categoryUpdate, statements: {
 		...categoryUpdate.statements, FK4: { propertyType: 'page', value: ['Kategorie:Testkategorie3'] },
 	} })).isError);
-	assert.ok((await call('sws-update-subject', { ...categoryUpdate, baseRevisionId: 44 })).isError);
-	assert.equal((await call('sws-update-subject', categoryUpdate)).structuredContent?.data?.status, 'updated');
+	const categoryResult = await call('sws-update-subject', categoryUpdate);
+	assert.equal(categoryResult.structuredContent?.data?.status, 'updated', JSON.stringify(categoryResult));
+	const conflict = await call('sws-update-subject', { ...categoryUpdate, baseRevisionId: 44 });
+	assert.equal(conflict.structuredContent?.seitenabbruch?.titel, 'Vorlage:Beispiel', JSON.stringify(conflict));
+	assert.match((await call('sws-update-subject', categoryUpdate)).content[0].text, /bereits abgebrochen/);
 	const missing = await call('uai-call', { tool: 'required-missing-tool', required: true });
 	assert.ok(missing.isError);
 	assert.equal(missing.structuredContent.taskStopped, true);
@@ -225,7 +228,8 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	await phase('approve-order');
 	assert.equal((await call('auftrag', { id: generalId })).structuredContent.status, 'freigegeben');
 	assert.ok((await call('create-page', { ...write, source: 'Abweichung', auftragsId: generalId })).isError);
-	assert.equal((await call('sws-update-subject', { ...edit, auftragsId: generalId })).structuredContent.data.status, 'updated');
+	const stored = await call('sws-update-subject', { ...edit, auftragsId: generalId });
+	assert.equal(stored.structuredContent?.data?.verified, true, JSON.stringify(stored));
 	assert.ok((await call('sws-update-subject', { ...edit, auftragsId: generalId })).isError);
 	await phase('stop-order');
 	assert.ok((await call('create-page', { ...write, auftragsId: generalId })).isError);

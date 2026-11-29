@@ -8,7 +8,7 @@ use Wikimedia\Rdbms\IDatabase;
 
 final class OrderReviewStore {
 	public const PHASES = [ 'draft', 'fields', 'report' ];
-	private const LIFETIME = 1800;
+	private const REQUEST_LIFETIME = 1800;
 
 	public function __construct( private readonly IDatabase $db ) {
 	}
@@ -20,7 +20,9 @@ final class OrderReviewStore {
 	public function create( string $id, int $owner, int $actor, string $task, string $phase, string $text ): ?object {
 		$now = time();
 		$this->db->newDeleteQueryBuilder()->deleteFrom( 'uai_order_review' )
-			->where( $this->db->expr( 'uaior_expires', '<=', $now ) )->caller( __METHOD__ )->execute();
+			->where( $this->db->expr( 'uaior_expires', '<=', $now ) )
+			->andWhere( [ 'uaior_status' => 'pending', 'uaior_phase' => [ 'draft', 'fields' ] ] )
+			->caller( __METHOD__ )->execute();
 		$this->db->newInsertQueryBuilder()->insertInto( 'uai_order_review' )->ignore()->row( [
 			'uaior_id' => $id,
 			'uaior_owner' => $owner,
@@ -30,7 +32,7 @@ final class OrderReviewStore {
 			'uaior_text' => $text,
 			'uaior_status' => 'pending',
 			'uaior_feedback' => '',
-			'uaior_expires' => $now + self::LIFETIME,
+			'uaior_expires' => $now + self::REQUEST_LIFETIME,
 		] )->caller( __METHOD__ )->execute();
 		$row = $this->find( $id );
 		return $row && (int)$row->uaior_owner === $owner && (int)$row->uaior_actor === $actor &&
@@ -42,17 +44,23 @@ final class OrderReviewStore {
 		if ( !self::validId( $id ) ) {
 			return null;
 		}
-		return $this->db->newSelectQueryBuilder()->select( '*' )->from( 'uai_order_review' )
-			->where( [ 'uaior_id' => $id, $this->db->expr( 'uaior_expires', '>', time() ) ] )
-			->caller( __METHOD__ )->fetchRow() ?: null;
+		$row = $this->db->newSelectQueryBuilder()->select( '*' )->from( 'uai_order_review' )
+			->where( [ 'uaior_id' => $id ] )->caller( __METHOD__ )->fetchRow();
+		if ( !$row || ( $row->uaior_status === 'pending' && $row->uaior_phase !== 'report' &&
+			(int)$row->uaior_expires <= time() ) ) {
+			return null;
+		}
+		return $row;
 	}
 
-	public function pending( int $owner, int $actor ): ?object {
-		return $this->db->newSelectQueryBuilder()->select( [ 'uaior_id', 'uaior_task', 'uaior_status' ] )->from( 'uai_order_review' )
+	public function pending( int $owner, int $actor, ?string $task = null ): ?object {
+		return $this->db->newSelectQueryBuilder()->select( [ 'uaior_id', 'uaior_task', 'uaior_status', 'uaior_phase' ] )
+			->from( 'uai_order_review' )
 			->where( [
 				'uaior_owner' => $owner,
 				'uaior_actor' => $actor,
 				'uaior_status' => 'pending',
+				...( $task === null ? [] : [ 'uaior_task' => $task ] ),
 				$this->db->expr( 'uaior_expires', '>', time() ),
 			] )->orderBy( [ 'uaior_expires', 'uaior_id' ], 'DESC' )->limit( 1 )
 			->caller( __METHOD__ )->fetchRow() ?: null;
@@ -65,23 +73,39 @@ final class OrderReviewStore {
 				'uaior_actor' => $actor,
 				'uaior_task' => $task,
 				'uaior_status' => 'approved',
-				'uaior_phase' => [ 'draft', 'fields' ],
-				$this->db->expr( 'uaior_expires', '>', time() ),
+			'uaior_phase' => 'draft',
 			] )->orderBy( [ 'uaior_expires', 'uaior_id' ], 'DESC' )->limit( 1 )
 			->caller( __METHOD__ )->fetchRow() ?: null;
 	}
 
 	public function stop( object $row ): bool {
-		$stoppable = $row->uaior_phase === 'report' ? [ 'pending' ] : [ 'pending', 'approved' ];
+		$conditions = [
+			'uaior_id' => $row->uaior_id,
+			'uaior_owner' => $row->uaior_owner,
+			'uaior_actor' => $row->uaior_actor,
+			'uaior_status' => $row->uaior_status,
+		];
+		if ( $row->uaior_status === 'pending' ) {
+			if ( $row->uaior_phase !== 'report' ) {
+				$conditions[] = $this->db->expr( 'uaior_expires', '>', time() );
+			}
+		} elseif ( $row->uaior_status !== 'approved' || $row->uaior_phase === 'report' ) {
+			return false;
+		}
 		$this->db->newUpdateQueryBuilder()->update( 'uai_order_review' )
-			->set( [ 'uaior_status' => 'stopped' ] )->where( [
-				'uaior_id' => $row->uaior_id,
-				'uaior_owner' => $row->uaior_owner,
-				'uaior_actor' => $row->uaior_actor,
-				'uaior_status' => $stoppable,
-				$this->db->expr( 'uaior_expires', '>', time() ),
-			] )->caller( __METHOD__ )->execute();
+			->set( [ 'uaior_status' => 'stopped' ] )->where( $conditions )->caller( __METHOD__ )->execute();
 		return $this->db->affectedRows() === 1;
+	}
+
+	public function closeOrder( int $owner, int $actor, string $task ): void {
+		$this->db->newUpdateQueryBuilder()->update( 'uai_order_review' )
+			->set( [ 'uaior_status' => 'closed' ] )->where( [
+				'uaior_owner' => $owner,
+				'uaior_actor' => $actor,
+				'uaior_task' => $task,
+				'uaior_phase' => [ 'draft', 'fields' ],
+				'uaior_status' => [ 'pending', 'approved' ],
+			] )->caller( __METHOD__ )->execute();
 	}
 
 	public function decide( object $row, string $decision, string $feedback ): bool {
@@ -95,7 +119,7 @@ final class OrderReviewStore {
 				'uaior_owner' => $row->uaior_owner,
 				'uaior_actor' => $row->uaior_actor,
 				'uaior_status' => 'pending',
-				$this->db->expr( 'uaior_expires', '>', time() ),
+				...( $row->uaior_phase === 'report' ? [] : [ $this->db->expr( 'uaior_expires', '>', time() ) ] ),
 			] )->caller( __METHOD__ )->execute();
 		return $this->db->affectedRows() === 1;
 	}

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { mkdir, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { localPageReason, PageIssue } from './page-issues.mjs';
 
 export const idPattern = '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$';
 export const selectionSchema = {
@@ -15,36 +16,47 @@ export const selectionSchema = {
 		} },
 };
 
-export async function prepare(read, selection) {
+export async function prepare(read, selection, onPageIssue) {
 	if (!selection.length || new Set(selection.map(x => x.titel)).size !== selection.length)
 		throw new Error('Mindestens eine Vorlage angeben. Jeder Titel darf nur einmal vorkommen.');
 	const targets = [];
 	for (const item of selection) {
-		const page = await read('get-page', { title: item.titel });
-		if (page.title !== item.titel) throw new Error('Seitenidentität stimmt nicht: ' + item.titel);
-		const { mainSubjectId: id } = await read('sws-get-page-subjects', { pageId: page.pageId });
-		const subject = (await read('sws-get-subject', { id, latest: true })).subjects[id];
-		if (!subject || subject.pageId !== page.pageId) throw new Error('Entität nicht geeignet: ' + item.titel);
-		const schema = (await read('sws-get-schema', { name: subject.schema.id })).schema.propertyDefinitions;
-		const classId = item.klasse && schema.FK1?.options?.find(x => x.label === item.klasse)?.id;
-		if (item.klasse && !classId) throw new Error('Klasse fehlt im Schema.');
-		if (item.kurzbeschreibung !== undefined && schema.FK2?.type !== 'text')
-			throw new Error('Kurzbeschreibung fehlt im Schema. Beliebige Felder mit aenderungen vorlegen.');
-		targets.push({ ...item, id, schema: subject.schema.id, pageId: page.pageId, revision: page.revision.revisionId, classId });
+		try {
+			targets.push(await prepareTemplate(read, item));
+		} catch (error) {
+			const grund = localPageReason(error);
+			if (!onPageIssue || !grund) throw error;
+			onPageIssue({ titel: item.titel, schritt: 'Vorbereitung · Vorlagenauswahl', grund });
+		}
 	}
 	return targets;
+}
+
+async function prepareTemplate(read, item) {
+	const page = await read('get-page', { title: item.titel });
+	if (page.title !== item.titel) throw new PageIssue('Seitenidentität stimmt nicht: ' + item.titel);
+	const { mainSubjectId: id } = await read('sws-get-page-subjects', { pageId: page.pageId });
+	if (!id) throw new PageIssue('Keine Hauptentität gefunden.');
+	const subject = (await read('sws-get-subject', { id, latest: true })).subjects[id];
+	if (!subject || subject.pageId !== page.pageId) throw new PageIssue('Entität nicht geeignet: ' + item.titel);
+	const schema = (await read('sws-get-schema', { name: subject.schema.id })).schema.propertyDefinitions;
+	const classId = item.klasse && schema.FK1?.options?.find(x => x.label === item.klasse)?.id;
+	if (item.klasse && !classId) throw new PageIssue('Klasse fehlt im Schema.');
+	if (item.kurzbeschreibung !== undefined && schema.FK2?.type !== 'text')
+		throw new PageIssue('Kurzbeschreibung fehlt im Schema. Beliebige Felder mit aenderungen vorlegen.');
+	return { ...item, id, schema: subject.schema.id, pageId: page.pageId, revision: page.revision.revisionId, classId };
 }
 
 export function validateReplacement(record, args, page, current) {
 	if (record.status !== 'freigegeben') throw new Error('Auftrag ist nicht zur Bearbeitung freigegeben.');
 	const target = record.targets?.find(x => x.id === args.id);
-	if (!target || current.id !== target.id || current.pageId !== target.pageId || page.pageId !== target.pageId ||
+	if (!target || !current || current.id !== target.id || current.pageId !== target.pageId || page.pageId !== target.pageId ||
 		page.title !== target.titel || (target.schema
 			? current.schema.id !== target.schema
 			: current.schema.id !== 'S11' || current.descriptions?.de ||
-				!isDeepStrictEqual(current.statements.FQ1?.value, [target.source]))) throw new Error('Ziel außerhalb des Auftrags.');
+				!isDeepStrictEqual(current.statements.FQ1?.value, [target.source]))) throw new PageIssue('Ziel außerhalb des Auftrags.');
 	if (target.revision !== page.revision.revisionId || args.baseRevisionId !== target.revision)
-		throw new Error('Die vorgelegte Revision hat sich geändert.');
+		throw new PageIssue('Die vorgelegte Revision hat sich geändert.');
 	const statements = structuredClone(current.statements);
 	if (target.kurzbeschreibung) statements.FK2 = { propertyType: 'text', value: [target.kurzbeschreibung] };
 	if (target.classId) statements.FK1 = { propertyType: 'select', value: [target.classId] };
@@ -53,6 +65,18 @@ export function validateReplacement(record, args, page, current) {
 		(args.label || '') !== (current.label || '') || (args.labels && !isDeepStrictEqual(args.labels, current.labels)) ||
 		(args.identityLanguage && args.identityLanguage !== current.identityLanguage) || args.fieldKeyVersion !== current.fieldKeyVersion)
 		throw new Error('Änderungen außerhalb der freigegebenen Feldwerte.');
+}
+
+export async function withAccountWork(directory, action) {
+	await mkdir(directory, { recursive: true, mode: 0o700 });
+	const lock = join(directory, '.work.lock');
+	try { await mkdir(lock, { mode: 0o700 }); }
+	catch (error) {
+		if (error.code === 'EEXIST') throw new Error('Ein UAI-Arbeitsaufruf läuft bereits.');
+		throw error;
+	}
+	try { return await action(); }
+	finally { await rmdir(lock); }
 }
 
 export async function withOrder(directory, id, action) {

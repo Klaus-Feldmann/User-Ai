@@ -1,4 +1,4 @@
-# UAI MCP Server 0.1.1
+# UAI MCP Server 0.2.1
 
 Eigenständiger MCP-Server über stdio für User AI ab 0.1.0-beta.4.
 Softwaredesign Klaus Feldmann / AufEinWort, Programmierung ChatGPT / Sophos.
@@ -21,7 +21,7 @@ von Model Context Protocol (Apache-2.0). Das Paket ist GPL-2.0-or-later.
 | `UAI_EXPECTED_ACTOR_ID` | Benutzer-ID des Assistentenkontos |
 
 Für den aktuellen Auftragsablauf die MediaWiki-Erweiterung UserAI
-0.1.0-beta.4.19 verwenden.
+0.2.1 verwenden.
 
 Mit `auftrag` einen Entwurf mit den Auswahlregeln vorlegen. Nach dessen
 Freigabe recherchieren und unter derselben ID die konkreten Schreibvorgänge

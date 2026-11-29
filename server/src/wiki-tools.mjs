@@ -79,18 +79,22 @@ function pageView(page) {
 const revFields = 'ids|timestamp|user|comment|contentmodel|content';
 
 export function wikiTools(action, { allowPageWrites = false, actorId, fileDirectory, fetchFile } = {}) {
-	async function readPage({ title }) {
+	async function readPage({ title, pageId, metadataOnly = false }) {
 		const response = await action({
-			action: 'query', titles: title,
-			prop: 'info|revisions', inprop: 'url', redirects: 1, rvprop: revFields, rvslots: 'main',
+			action: 'query', ...(pageId === undefined ? { titles: title } : { pageids: pageId }),
+			prop: 'info|revisions', inprop: 'url', ...(metadataOnly ? {} : { redirects: 1 }),
+			rvprop: metadataOnly ? 'ids|timestamp' : revFields, rvslots: 'main',
 		});
 		const page = pageFrom(response);
 		return { ...pageView(page), revision: revisionView(page.revisions?.[0] ?? {}) };
 	}
 
 	const tools = [
-		tool('get-page', 'Read a wiki page and its latest wikitext revision, including the canonical URL.', { title: text }, ['title'],
-			(args) => readPage(args)),
+		tool('get-page', 'Read a wiki page by title, including the current revision and canonical URL. Set metadataOnly to omit wikitext.', {
+			title: text, metadataOnly: { type: 'boolean' },
+		}, ['title'], (args) => readPage(args)),
+		tool('get-page-by-id', 'Read the canonical title and revision metadata for a page ID.', { pageId: id }, ['pageId'],
+			(args) => readPage({ ...args, metadataOnly: true })),
 		tool('get-template-documentation', 'Read the /Doku subpage of a template unless a different documentation title is provided.', {
 			template: text, documentationTitle: text,
 		}, ['template'], async ({ template, documentationTitle }) => {
@@ -168,15 +172,13 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 			title: { ...text, pattern: '^[^|]+$' }, limit, continueFrom: cursor, namespaces,
 		}, ['title'], async ({ title, limit = 20, continueFrom, namespaces }) => {
 			const continuation = continuationArgs(continueFrom, 'gblcontinue');
-			const [outgoing, incoming] = await Promise.all([
-				action({ action: 'query', titles: title, redirects: 1, prop: 'info', inprop: 'url' }),
-				action({
-					action: 'query', generator: 'backlinks', gbltitle: title, gblfilterredir: 'redirects',
-					gbllimit: limit, prop: 'info', inprop: 'url',
-					...continuation,
-					...(namespaces ? { gblnamespace: namespaces.join('|') } : {}),
-				}),
-			]);
+			const outgoing = await action({ action: 'query', titles: title, redirects: 1, prop: 'info', inprop: 'url' });
+			const incoming = await action({
+				action: 'query', generator: 'backlinks', gbltitle: title, gblfilterredir: 'redirects',
+				gbllimit: limit, prop: 'info', inprop: 'url',
+				...continuation,
+				...(namespaces ? { gblnamespace: namespaces.join('|') } : {}),
+			});
 			const page = outgoing.query?.pages?.[0];
 			const hops = (outgoing.query?.redirects ?? []).map(({ from, to, tofragment }) => ({
 				from, to, ...(tofragment !== undefined ? { fragment: tofragment } : {}),

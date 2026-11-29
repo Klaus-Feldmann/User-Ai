@@ -24,10 +24,12 @@ test('Eine offene Betreuerseite übernimmt den ersten Auftrag, Statuswechsel und
 			}
 		},
 	});
-	for (const state of ['Wartet auf Freigabe', 'Läuft', 'Angehalten', 'Abgeschlossen', '']) {
+	const states = ['Wartet auf Freigabe', 'Läuft', 'Schreibfreigabe ausstehend',
+		'Abgeschlossen · Abschlussbericht prüfen', ''];
+	for (const state of states) {
 		nextHtml = state;
 		await tick();
 		assert.deepEqual(banner.children, state ? [state] : []);
 	}
-	assert.deepEqual(delays, Array(6).fill(20000));
+	assert.deepEqual(delays, Array(states.length + 1).fill(20000));
 });

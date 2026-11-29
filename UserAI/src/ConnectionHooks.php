@@ -73,29 +73,90 @@ final class ConnectionHooks {
 		$store = ConnectionGate::store();
 		$pending = $store->findPending( $owner, $actor );
 		$progress = $store->getProgress( $owner, $actor );
+		$reviews = ConnectionGate::reviews();
+		$review = $reviews->pending( $owner, $actor );
+		$uncollected = null;
+		if ( $progress !== null && in_array( $progress->uaip_status, [ 'draft', 'fields' ], true ) &&
+			isset( $progress->uaip_report_token )
+		) {
+			// For a pending work review, the progress token identifies that exact review.
+			$awaitedReview = $reviews->find( $progress->uaip_report_token );
+			if ( $awaitedReview && $awaitedReview->uaior_status === 'approved' &&
+				$awaitedReview->uaior_phase === $progress->uaip_status &&
+				(int)$awaitedReview->uaior_owner === $owner && (int)$awaitedReview->uaior_actor === $actor &&
+				$awaitedReview->uaior_task === $progress->uaip_task
+			) {
+				$uncollected = $awaitedReview;
+			}
+		}
 		$notice = '';
-		if ( $progress !== null ) {
+		if ( $uncollected !== null ) {
+			$phase = $uncollected->uaior_phase;
+			$status = $skin->msg( 'userai-progress-approved' )->text();
+			$summary = $skin->msg( 'userai-progress-' . ( $phase === 'draft' ? 'draft' : 'write' ) . '-awaiting-ack' )->text();
+			$notice = Html::rawElement( 'div', [
+				'data-uai-key' => "$owner-$actor-progress",
+				'data-uai-id' => $uncollected->uaior_id . '-awaiting-ack',
+			], Html::element( 'strong', [], $skin->msg( 'userai-progress-heading',
+				$uncollected->uaior_task, $status )->text() ) . Html::element( 'div', [], $summary ) );
+			$review = $uncollected;
+		} elseif ( $progress !== null ) {
 			$key = ConnectionStore::progressStatus( $progress->uaip_status, $progress->uaip_summary );
+			$summary = $progress->uaip_summary;
+			$sameOrder = $review;
+			if ( $review !== null && $review->uaior_task !== $progress->uaip_task ) {
+				$sameOrder = $reviews->pending( $owner, $actor, $progress->uaip_task );
+			}
+			$phase = $sameOrder->uaior_phase ?? null;
+			if ( $phase === 'report' ) {
+				$summary = $key === 'completed' ? $summary : $skin->msg( 'userai-progress-report-ready' )->text();
+				$key = 'completed';
+				$review = $sameOrder;
+			} elseif ( $key === 'draft' && $phase !== 'draft' ) {
+				$key = 'review-transition';
+				$summary = $skin->msg( 'userai-progress-review-transition-summary' )->text();
+			} elseif ( $phase === 'fields' && !in_array( $key, [ 'completed', 'stopped' ], true ) ) {
+				$key = 'write-approval';
+				$summary = $skin->msg( 'userai-progress-write-approval-ready' )->text();
+				$review = $sameOrder;
+			} elseif ( $key === 'fields' ||
+				( $key === 'decision' && $summary === 'Die konkreten Änderungen liegen im Wiki zur Freigabe vor.' )
+			) {
+				$key = 'review-transition';
+				$summary = $skin->msg( 'userai-progress-review-transition-summary' )->text();
+			}
 			$status = $skin->msg( 'userai-progress-' . $key )->text();
 			$notice .= Html::element( 'strong', [], $skin->msg( 'userai-progress-heading',
 				$progress->uaip_task, $status )->text() );
-			$notice .= Html::element( 'div', [], $progress->uaip_summary );
-			foreach ( [ $progress->uaip_write_notice, $progress->uaip_read_notice ] as $entry ) {
-				if ( $entry !== null ) {
-					$notice .= Html::element( 'div', [], $entry );
+			$notice .= Html::element( 'div', [], $summary );
+			if ( $key === 'running' ) {
+				foreach ( [ $progress->uaip_write_notice, $progress->uaip_read_notice ] as $entry ) {
+					if ( $entry !== null ) {
+						$notice .= Html::element( 'div', [], $entry );
+					}
 				}
 			}
 			$timestamp = (int)$progress->uaip_updated;
-			$delayed = in_array( $key, [ 'running', 'approved' ], true ) && time() - $timestamp >= 60;
-			if ( $delayed ) {
-				$notice .= Html::element( 'div', [], $skin->msg( 'userai-progress-check-app' )->text() );
+			$delayMessage = null;
+			if ( time() - $timestamp >= 60 ) {
+				$delayMessage = match ( true ) {
+					$key === 'running' => 'userai-progress-check-app',
+					$key === 'approved' && $summary === 'Entwurf freigegeben. Die Bearbeitung hat noch nicht begonnen.'
+						=> 'userai-progress-draft-awaiting-start',
+					$key === 'approved' && $summary === 'Schreibfreigabe erteilt. Die Speicherung hat noch nicht begonnen.'
+						=> 'userai-progress-write-awaiting-start',
+					default => null,
+				};
+			}
+			if ( $delayMessage !== null ) {
+				$notice .= Html::element( 'div', [], $skin->msg( $delayMessage )->text() );
 			}
 			$localTime = $skin->getLanguage()->userTimeAndDate( wfTimestamp( TS_MW, $timestamp ), $skin->getUser() );
 			$notice .= Html::element( 'time', [ 'datetime' => gmdate( DATE_ATOM, $timestamp ) ],
 				$skin->msg( 'userai-progress-updated', $localTime )->text() );
 			$notice = Html::rawElement( 'div', [
 				'data-uai-key' => "$owner-$actor-progress",
-				'data-uai-id' => hash( 'sha256', serialize( [ $progress, $delayed ] ) ),
+				'data-uai-id' => hash( 'sha256', serialize( [ $progress, $key, $sameOrder->uaior_id ?? null, $delayMessage ] ) ),
 			], $notice );
 		}
 		if ( $pending !== null ) {
@@ -106,15 +167,18 @@ final class ConnectionHooks {
 			$message = Html::element( 'span', [], $skin->msg( 'userai-connection-notice', substr( $id, -8 ) )->text() );
 			$notice .= Html::rawElement( 'div', [ 'data-uai-key' => "$owner-$actor-request", 'data-uai-id' => $id ], $message . ' ' . $link );
 		}
-		$reviews = ConnectionGate::reviews();
-		$review = $reviews->pending( $owner, $actor );
 		if ( $review === null && $progress !== null && in_array( $progress->uaip_status, [ 'running', 'approved' ], true ) ) {
 			$review = $reviews->active( $owner, $actor, $progress->uaip_task );
 		}
 		if ( $review !== null ) {
+			$linkMessage = match ( true ) {
+				$review->uaior_status === 'approved' => 'userai-order-review-stop',
+				( $review->uaior_phase ?? null ) === 'report' => 'userai-order-report-link',
+				default => 'userai-order-review-link',
+			};
 			$link = Html::element( 'a', [
 				'href' => SpecialPage::getTitleFor( 'UserAIOrderReview', $review->uaior_id )->getLocalURL(),
-			], $skin->msg( $review->uaior_status === 'approved' ? 'userai-order-review-stop' : 'userai-order-review-link' )->text() );
+			], $skin->msg( $linkMessage )->text() );
 			$notice .= Html::rawElement( 'div', [
 				'data-uai-key' => "$owner-$actor-review",
 				'data-uai-id' => $review->uaior_id . '-' . $review->uaior_status,

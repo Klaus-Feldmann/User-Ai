@@ -46,7 +46,14 @@ final class SpecialUserAIOrderReview extends UnlistedSpecialPage {
 		}
 		$canRevoke = $row->uaior_status === 'approved' && $row->uaior_phase !== 'report';
 		if ( $row->uaior_status !== 'pending' && !$canRevoke ) {
-			$out->addWikiMsg( 'userai-order-review-saved' );
+			if ( $row->uaior_phase === 'report' ) {
+				$this->showText( $row );
+				$out->addWikiMsg( $row->uaior_status === 'approved'
+					? 'userai-order-report-confirmed'
+					: 'userai-order-report-deferred' );
+			} else {
+				$out->addWikiMsg( 'userai-order-review-saved' );
+			}
 			return;
 		}
 		if ( $request->wasPosted() ) {
@@ -73,15 +80,19 @@ final class SpecialUserAIOrderReview extends UnlistedSpecialPage {
 		$this->showForm( $row, '', $canRevoke );
 	}
 
-	private function showForm( object $row, string $feedback = '', bool $canRevoke = false ): void {
+	private function showText( object $row ): void {
 		$out = $this->getOutput();
 		$out->addModuleStyles( 'ext.userai.orderReview.styles' );
 		$out->addHTML( Html::element( 'h2', [ 'id' => 'userai-review-heading' ], $row->uaior_task ) );
 		$out->addHTML( Html::element( 'div', [
-			'class' => 'userai-review-text', 'tabindex' => '0', 'role' => 'region',
+			'class' => 'userai-review-text' . ( $row->uaior_phase === 'report' ? ' userai-review-report' : '' ), 'tabindex' => '0', 'role' => 'region',
 			'aria-labelledby' => 'userai-review-heading',
 		], $row->uaior_text ) );
+	}
 
+	private function showForm( object $row, string $feedback = '', bool $canRevoke = false ): void {
+		$this->showText( $row );
+		$out = $this->getOutput();
 		$isReport = $row->uaior_phase === 'report';
 		$fields = Html::hidden( 'token', $this->getUser()->getEditToken( $row->uaior_id ) );
 		if ( !$isReport && !$canRevoke ) {
@@ -91,9 +102,11 @@ final class SpecialUserAIOrderReview extends UnlistedSpecialPage {
 				'id' => 'userai-review-feedback', 'name' => 'feedback', 'rows' => 2, 'maxlength' => 1000,
 			], $feedback );
 		}
-		$buttons = $this->button( 'stopped', $isReport ? 'later' : 'stop' );
+		$isPackage = $row->uaior_phase === 'fields';
+		$stopLabel = $isReport ? 'later' : ( $isPackage && $canRevoke ? 'revoke-package' : 'stop' );
+		$buttons = $this->button( 'stopped', $stopLabel );
 		if ( !$canRevoke ) {
-			$buttons .= $this->button( 'approved', $isReport ? 'confirm' : 'approve' );
+			$buttons .= $this->button( 'approved', $isReport ? 'confirm' : ( $isPackage ? 'approve-package' : 'approve' ) );
 		}
 		$fields .= Html::rawElement( 'div', [ 'class' => 'userai-review-actions' ], $buttons );
 		$out->addHTML( Html::rawElement( 'form', [

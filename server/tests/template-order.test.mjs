@@ -97,7 +97,7 @@ test('Wiki-Freigaben speichern lange Entwürfe, prüfen Felder separat und schli
 	const decisions = new Map();
 	const reportClears = [];
 	const services = {
-		directory, read, notify: async () => {},
+		directory, read, notify: async () => {}, verifyApproval: async () => true,
 		allocate: async () => ({ number: 8, user: 'Sophos' }),
 		clearReport: async (...args) => { reportClears.push(args); return true; },
 		review: {

@@ -1,7 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
+import { localPageReason, PageIssue, settledChange } from './page-issues.mjs';
+
+export const maxOrderPages = 500;
+export const maxOrderWrites = 1000;
+export const maxReviewBytes = 2 * 1024 * 1024;
 
 export const orderChangesSchema = {
-	type: 'array', minItems: 1, maxItems: 100,
+	type: 'array', minItems: 1, maxItems: maxOrderWrites,
 	items: {
 		type: 'object', additionalProperties: false, required: ['werkzeug', 'argumente'],
 		properties: {
@@ -17,58 +22,133 @@ function fieldDiff(before, after) {
 		.map(key => [key, { bisher: before[key] ?? null, vorgesehen: after[key] ?? null }]));
 }
 
-export async function prepareChanges(read, validateWrite, changes) {
-	const plans = [];
-	for (const { werkzeug, argumente } of changes) {
-		const args = await validateWrite(werkzeug, argumente);
-		if (plans.some(plan => plan.werkzeug === werkzeug && (isDeepStrictEqual(plan.argumente, args) ||
-			(werkzeug === 'sws-update-subject' && plan.argumente.id === args.id)))) {
-			throw new Error('Denselben Schreibvorgang oder dieselbe Entität nur einmal pro Freigabe vorlegen.');
+function normalizedTitle(title) {
+	const text = title.normalize('NFC').trim().replace(/[ _]+/g, ' ');
+	return text.slice(0, 1).toUpperCase() + text.slice(1);
+}
+
+async function targets(read, name, args) {
+	const page = async title => {
+		try {
+			const resolved = await read('get-page', { title, metadataOnly: true });
+			return normalizedTitle(resolved.title);
+		} catch (error) {
+			if (error.status !== 404) throw error;
+			return normalizedTitle(title);
 		}
-		if (werkzeug !== 'sws-update-subject') {
-			plans.push({ werkzeug, argumente: args });
-			continue;
-		}
+	};
+	if (['sws-create-subject', 'sws-set-main-subject'].includes(name)) {
+		if (args.title) return [await page(args.title)];
+		const resolved = await read('get-page-by-id', { pageId: args.pageId });
+		return [normalizedTitle(resolved.title)];
+	}
+	if (name === 'sws-delete-subject') {
 		const { subjects } = await read('sws-get-subject', { id: args.id, latest: true });
 		const current = subjects[args.id];
 		if (!current) throw new Error('Entität nicht gefunden: ' + args.id);
-		const page = await read('get-page', { title: current.pageTitle });
-		const plan = { werkzeug, argumente: args, titel: page.title, pageId: page.pageId, schema: current.schema.id };
-		checkEntityChange(plan, page, current);
-		const { schema } = await read('sws-get-schema', { name: plan.schema });
-		const fields = fieldDiff(current.statements, args.statements);
-		for (const [key, entry] of Object.entries(fields)) {
-			const field = Object.hasOwn(schema.propertyDefinitions, key) ? schema.propertyDefinitions[key] : undefined;
-			if (entry.vorgesehen && field?.type !== entry.vorgesehen.propertyType)
-				throw new Error('Feld fehlt im Schema oder hat einen anderen Typ: ' + key);
-			entry.bezeichnung = field?.labels?.de ?? key;
+		return [normalizedTitle(current.pageTitle)];
+	}
+	const titles = args.moves?.flatMap(move => [move.from, move.to]) ?? args.titles ??
+		(args.title ? [args.title] : undefined) ??
+		(name === 'upload-files' ? args.files.map(file => 'File:' + file.localName) : []);
+	const result = [];
+	for (const title of titles) result.push(await page(title));
+	return result;
+}
+
+export function checkOrderLimits(previous, pending = []) {
+	const changes = [...previous, ...pending];
+	const writes = changes.reduce((sum, plan) => sum + (plan.writeCount ?? 1), 0);
+	if (writes > maxOrderWrites) throw new Error('Ein Auftrag erlaubt höchstens 1.000 Schreibvorgänge.');
+	const pages = new Set(changes.flatMap(plan => plan.pageTitles ?? (plan.titel ? [normalizedTitle(plan.titel)] : [])));
+	if (pages.size > maxOrderPages) throw new Error('Ein Auftrag erlaubt höchstens 500 unterschiedliche Seiten.');
+	return { pages: pages.size, writes };
+}
+
+export async function prepareChanges(read, validateWrite, changes, onPageIssue) {
+	const plans = [];
+	const seen = [];
+	for (const { werkzeug, argumente } of changes) {
+		const args = await validateWrite(werkzeug, argumente);
+		if (seen.some(plan => plan.werkzeug === werkzeug && (isDeepStrictEqual(plan.argumente, args) ||
+			(werkzeug === 'sws-update-subject' && plan.argumente.id === args.id)))) {
+			throw new Error('Denselben Schreibvorgang oder dieselbe Entität nur einmal pro Freigabe vorlegen.');
 		}
-		const validation = await read('sws-validate-subject', { id: args.id, statements: args.statements });
-		const errors = validation.violations.filter(issue => issue.severity === 'error');
-		if (errors.length) throw new Error(args.id + ': ' + JSON.stringify(errors));
-		plan.diff = {
-			Felder: fields,
-			Beschreibungen: fieldDiff(current.descriptions ?? {}, args.descriptions ?? current.descriptions ?? {}),
-			Identität: fieldDiff(
-				{ Bezeichnung: current.label ?? '', Sprachen: current.labels ?? {}, Standardsprache: current.identityLanguage },
-				{ Bezeichnung: args.label ?? '', Sprachen: args.labels ?? current.labels ?? {},
-					Standardsprache: args.identityLanguage ?? current.identityLanguage }),
-		};
-		if (args.fieldNotes !== undefined) plan.diff.Feldanmerkungen = args.fieldNotes;
-		if (args.dependentSubjects !== undefined) plan.diff['Abhängige Entitäten'] = args.dependentSubjects;
-		if (args.comment) plan.diff.Bearbeitungskommentar = args.comment;
-		plans.push(plan);
+		seen.push({ werkzeug, argumente: args });
+		if (werkzeug !== 'sws-update-subject') {
+			try {
+				const pageTitles = await targets(read, werkzeug, args);
+				const writeCount = args.moves?.length ?? args.titles?.length ?? args.files?.length ?? 1;
+				plans.push({ werkzeug, argumente: args, pageTitles, writeCount });
+			} catch (error) {
+				const grund = localPageReason(error);
+				const titel = args.title ?? args.id ?? (args.pageId ? 'Seiten-ID ' + args.pageId : undefined);
+				if (!onPageIssue || !titel || !grund) throw error;
+				onPageIssue({ titel, schritt: 'Vorbereitung · ' + werkzeug, grund });
+			}
+			continue;
+		}
+		let titel = args.id;
+		let url;
+		try {
+			const { subjects } = await read('sws-get-subject', { id: args.id, latest: true });
+			const current = subjects[args.id];
+			if (!current) throw new PageIssue('Entität nicht gefunden: ' + args.id);
+			titel = current.pageTitle;
+			const page = await read('get-page', { title: titel, metadataOnly: true });
+			url = page.url;
+			plans.push(await prepareEntityChange(read, werkzeug, args, current, page));
+		} catch (error) {
+			const grund = localPageReason(error);
+			if (!onPageIssue || !grund) throw error;
+			onPageIssue({ titel, url, schritt: 'Vorbereitung · ' + werkzeug, grund });
+		}
 	}
 	return plans;
 }
 
-export function checkEntityChange(plan, page, current) {
+async function prepareEntityChange(read, werkzeug, args, current, page) {
+	const plan = { werkzeug, argumente: args, titel: page.title, url: page.url, pageId: page.pageId, schema: current.schema.id,
+		pageTitles: [normalizedTitle(page.title)], writeCount: 1, beforeSubject: subjectValues(current) };
+	checkEntityChange(plan, page, current);
+	const { schema } = await read('sws-get-schema', { name: plan.schema });
+	const fields = fieldDiff(current.statements, args.statements);
+	for (const [key, entry] of Object.entries(fields)) {
+		const field = Object.hasOwn(schema.propertyDefinitions, key) ? schema.propertyDefinitions[key] : undefined;
+		if (entry.vorgesehen && field?.type !== entry.vorgesehen.propertyType)
+			throw new PageIssue('Feld fehlt im Schema oder hat einen anderen Typ: ' + key);
+		entry.bezeichnung = field?.labels?.de ?? key;
+	}
+	const validation = await read('sws-validate-subject', { id: args.id, statements: args.statements });
+	const errors = validation.violations.filter(issue => issue.severity === 'error');
+	if (errors.length) throw new PageIssue(args.id + ': ' + errors.map(issue => [issue.propertyName, issue.code].filter(Boolean).join(' ')).join(', '));
+	plan.diff = {
+		Felder: fields,
+		Beschreibungen: fieldDiff(current.descriptions ?? {}, args.descriptions ?? current.descriptions ?? {}),
+		Identität: fieldDiff(
+			{ Bezeichnung: current.label ?? '', Sprachen: current.labels ?? {}, Standardsprache: current.identityLanguage },
+			{ Bezeichnung: args.label ?? '', Sprachen: args.labels ?? current.labels ?? {},
+				Standardsprache: args.identityLanguage ?? current.identityLanguage }),
+	};
+	if (args.fieldNotes !== undefined) plan.diff.Feldanmerkungen = args.fieldNotes;
+	if (args.dependentSubjects !== undefined) plan.diff['Abhängige Entitäten'] = args.dependentSubjects;
+	if (args.comment) plan.diff.Bearbeitungskommentar = args.comment;
+	return plan;
+}
+
+export function subjectValues(subject) {
+	return { statements: subject.statements, descriptions: subject.descriptions ?? {}, label: subject.label ?? '',
+		labels: subject.labels ?? {}, identityLanguage: subject.identityLanguage, fieldNotes: subject.fieldNotes ?? {} };
+}
+
+export function checkEntityChange(plan, page, current, expectedRevision = plan.argumente.baseRevisionId) {
 	const { argumente: args } = plan;
 	if (!current || current.id !== args.id || current.pageId !== plan.pageId ||
 		page.pageId !== plan.pageId || page.title !== plan.titel || current.schema.id !== plan.schema)
-		throw new Error('Seite, Entität oder Schema weicht von der Feldfreigabe ab.');
-	if (args.baseRevisionId !== page.revision.revisionId || args.fieldKeyVersion !== current.fieldKeyVersion)
-		throw new Error('Seitenrevision oder Feldstand hat sich geändert: ' + plan.titel);
+		throw new PageIssue('Seite, Entität oder Schema weicht von der Feldfreigabe ab.');
+	if (expectedRevision !== page.revision.revisionId || args.fieldKeyVersion !== current.fieldKeyVersion ||
+		(expectedRevision !== args.baseRevisionId && !isDeepStrictEqual(plan.beforeSubject, subjectValues(current))))
+		throw new PageIssue('Seitenrevision oder Feldstand hat sich geändert: ' + plan.titel);
 }
 
 export function changeReviewText(plan) {
@@ -84,5 +164,7 @@ export function approvedChange(record, name, args) {
 		entry.werkzeug === name && isDeepStrictEqual(entry.argumente, args));
 	if (!plan) throw new Error('Schreibvorgang weicht von der konkreten Auftragsfreigabe ab.');
 	if (plan.ausfuehrung) throw new Error('Dieser Schreibvorgang wurde bereits begonnen. Ergebnis zuerst prüfen.');
+	if (record.sequential && record.aenderungsfreigabe.find(entry => !settledChange(entry)) !== plan)
+		throw new Error('Zuerst den vorhergehenden freigegebenen Schreibvorgang abschließen.');
 	return plan;
 }

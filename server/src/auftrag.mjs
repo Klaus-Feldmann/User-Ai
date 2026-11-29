@@ -7,6 +7,12 @@ import { entityFieldChangeSchema, entityFieldReviewText } from './entity-field-o
 import { changeReviewText, orderChangesSchema } from './order-changes.mjs';
 export const draftText = record => record.entwurf +
 	(record.feldAenderung ? '\n\n' + entityFieldReviewText(record.feldAenderung) : '');
+export function draftTextWithIntro(text, reason) {
+	const intro = reason
+		? 'Auftragsabwicklung geändert.\n\nBegründung: ' + reason + '\n\nDer Auftrag kann wie folgt ausgeführt werden:'
+		: 'Auftrag wird wie folgt ausgeführt:';
+	return intro + '\n\n' + text;
+}
 export const fieldReviewText = (record, targets) => record.entwurf + '\n\n' + targets.map(t =>
 	t.werkzeug ? changeReviewText(t) :
 		[t.titel + ' (' + t.id + ', Revision ' + t.revision + ')', t.beschreibung, t.kurzbeschreibung, t.klasse]
@@ -27,8 +33,21 @@ export const schema = {
 		feldAenderung: entityFieldChangeSchema,
 		vorlagenauftrag: { type: 'boolean', description: 'Kompatibilität für bisherige Vorlagenaufrufe. Neue Aufträge verwenden aenderungen.' },
 		aktion: { type: "string", enum: ["anhalten","abschliessen","pruefen"] },
+		seitenabbruch: {
+			type: 'object', additionalProperties: false, required: ['titel', 'schritt', 'grund'],
+			description: 'Einen ermittelten seitenbezogenen Abbruch für den Abschlussbericht festhalten und weiterarbeiten.',
+			properties: {
+				titel: { type: 'string', minLength: 1, maxLength: 512 },
+				schritt: { type: 'string', minLength: 1, maxLength: 120 },
+				grund: { type: 'string', minLength: 1, maxLength: 1000 },
+			},
+		},
 		bericht: { type: "string", minLength: 1, maxLength: 480 },
 		entwurf: { type: 'string', minLength: 1, maxLength: 6000, description: 'Vollständiger Auftrag einschließlich Umfang, Werkzeugen und Ergebnis.' },
+		begruendungDerAbweichung: {
+			type: 'string', minLength: 1, maxLength: 4000,
+			description: 'Nur bei einem neuen, angepassten Entwurf. Erkläre, welche Vorgaben abweichen und weshalb. UAI zeigt dies vor dem Entwurf an.',
+		},
 		id: { type: 'string', pattern: idPattern, description: 'Status eines bestehenden Auftrags abrufen.' },
 		waitSeconds: { type: 'integer', minimum: 0, maximum: 300, description: 'Mit id auf die Entscheidung im Wiki warten. Beim Vorlegen weglassen.' },
 	},
@@ -115,7 +134,7 @@ export async function auftrag(args, { directory, allocate, notify, ask, read, cl
 	try {
 		await notify(name, 'decision', bannerText(entwurf));
 		const response = await ask({
-			mode: 'form', message: name + '\n\n' + draftText(record),
+			mode: 'form', message: name + '\n\n' + draftTextWithIntro(draftText(record), args.begruendungDerAbweichung?.trim()),
 			requestedSchema: decisionSchema,
 		});
 		if (response?.content?.korrektur?.trim()) record.korrektur = response.content.korrektur.trim();

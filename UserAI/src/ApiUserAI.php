@@ -100,6 +100,7 @@ final class ApiUserAI extends ApiBase {
 					'actorId' => $id,
 					'progressEnabled' => $config->get( 'UserAIRequireConnectionApproval' ),
 					'wikiOrderReview' => $config->get( 'UserAIRequireConnectionApproval' ),
+					'orderDraftIntro' => true,
 					'catalogVersion' => 1,
 					'helpTopics' => self::TOPICS,
 					'profile' => $this->readProfile( $hasSws ),
@@ -210,8 +211,14 @@ final class ApiUserAI extends ApiBase {
 			$text = $params['reviewtext'] ?? '';
 			$phase = $params['reviewphase'] ?? '';
 			if ( !OrderReviewStore::validId( $id ) || $task === '' || strlen( $task ) > 120 ||
-				trim( $text ) === '' || strlen( $text ) > 262144 || !in_array( $phase, OrderReviewStore::PHASES, true ) ) {
+				trim( $text ) === '' || strlen( $text ) > 2 * 1024 * 1024 || !in_array( $phase, OrderReviewStore::PHASES, true ) ) {
 				$this->dieWithError( 'userai-progress-invalid', 'userai-progress-invalid' );
+			}
+			if ( $phase === 'draft' ) {
+				$text = $this->orderDraftReviewText( $text, trim( $params['reviewdraftreason'] ?? '' ) );
+				if ( strlen( $text ) > 2 * 1024 * 1024 ) {
+					$this->dieWithError( 'userai-progress-invalid', 'userai-progress-invalid' );
+				}
 			}
 			$row = $store->create( $id, $owner, $actor, $task, $phase, $text );
 			if ( !$row ) {
@@ -234,7 +241,7 @@ final class ApiUserAI extends ApiBase {
 			'version' => self::VERSION,
 			'status' => $row->uaior_status,
 			'feedback' => $row->uaior_feedback,
-			'expiresAt' => (int)$row->uaior_expires,
+			'expiresAt' => $row->uaior_status === 'pending' && $row->uaior_phase !== 'report' ? (int)$row->uaior_expires : null,
 			'approvalUrl' => SpecialPage::getTitleFor( 'UserAIOrderReview', $id )->getCanonicalURL(),
 		];
 	}
@@ -441,15 +448,26 @@ final class ApiUserAI extends ApiBase {
 		return [ 'version' => self::VERSION, 'data' => json_encode( $data, JSON_THROW_ON_ERROR ) ];
 	}
 
+	private function orderDraftReviewText( string $text, string $reason ): string {
+		$intro = $this->msg( 'userai-order-review-draft-intro' )->inContentLanguage()->text();
+		if ( $reason !== '' ) {
+			$intro = $this->msg( 'userai-order-review-draft-changed' )->inContentLanguage()->text() .
+				" " . $reason . "\n\n" .
+				$this->msg( 'userai-order-review-draft-changed-intro' )->inContentLanguage()->text();
+		}
+		return $intro . "\n\n" . $text;
+	}
+
 	public function getAllowedParams(): array {
 		return [
 			'operation' => [ self::PARAM_TYPE => [ ...self::HANDSHAKE, ...self::REVIEW_OPERATIONS, 'next-order-number', 'clear-reviewed-report', 'save-progress', 'context', 'help', 'catalog', 'profile-template', 'subject', 'page-subjects', ...self::SCHEMA_OPERATIONS ], self::PARAM_REQUIRED => true ],
 			'reviewtext' => [ self::PARAM_TYPE => 'string' ],
+			'reviewdraftreason' => [ self::PARAM_TYPE => 'string' ],
 			'reviewphase' => [ self::PARAM_TYPE => OrderReviewStore::PHASES ],
 			'reporttoken' => [ self::PARAM_TYPE => 'string' ],
 			'task' => [ self::PARAM_TYPE => 'string' ],
 			'summary' => [ self::PARAM_TYPE => 'string' ],
-			'status' => [ self::PARAM_TYPE => [ 'running', 'paused', 'completed', 'decision', 'approved', 'stopped' ] ],
+			'status' => [ self::PARAM_TYPE => [ 'running', 'paused', 'completed', 'decision', 'draft', 'fields', 'approved', 'stopped' ] ],
 			'topic' => [ self::PARAM_TYPE => self::TOPICS, self::PARAM_DFLT => 'overview' ],
 			'id' => [ self::PARAM_TYPE => 'string' ],
 			'name' => [ self::PARAM_TYPE => 'string' ],

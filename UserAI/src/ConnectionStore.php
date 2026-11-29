@@ -101,10 +101,15 @@ final class ConnectionStore {
 			'uaip_summary' => $summary,
 			'uaip_updated' => $updated,
 		];
-		$this->db->newInsertQueryBuilder()->insertInto( 'uai_progress' )
-			->row( [ 'uaip_owner' => $owner, 'uaip_actor' => $actor ] + $values )
-			->onDuplicateKeyUpdate()->uniqueIndexFields( [ 'uaip_owner', 'uaip_actor' ] )
-			->set( $values )->caller( __METHOD__ )->execute();
+		$this->db->doAtomicSection( __METHOD__, function () use ( $owner, $actor, $task, $values ): void {
+			$this->db->newInsertQueryBuilder()->insertInto( 'uai_progress' )
+				->row( [ 'uaip_owner' => $owner, 'uaip_actor' => $actor ] + $values )
+				->onDuplicateKeyUpdate()->uniqueIndexFields( [ 'uaip_owner', 'uaip_actor' ] )
+				->set( $values )->caller( __METHOD__ )->execute();
+			if ( in_array( $values['uaip_status'], [ 'completed', 'stopped' ], true ) ) {
+				( new OrderReviewStore( $this->db ) )->closeOrder( $owner, $actor, $task );
+			}
+		} );
 		return $updated;
 	}
 
@@ -126,7 +131,7 @@ final class ConnectionStore {
 
 	public function getProgress( int $owner, int $actor ): ?object {
 		return $this->db->newSelectQueryBuilder()
-			->select( [ 'uaip_task', 'uaip_status', 'uaip_summary', 'uaip_updated', 'uaip_connection', 'uaip_read_notice', 'uaip_write_notice' ] )->from( 'uai_progress' )
+			->select( [ 'uaip_task', 'uaip_status', 'uaip_summary', 'uaip_updated', 'uaip_connection', 'uaip_read_notice', 'uaip_write_notice', 'uaip_report_token' ] )->from( 'uai_progress' )
 			->where( [ 'uaip_owner' => $owner, 'uaip_actor' => $actor ] )
 			->caller( __METHOD__ )->fetchRow() ?: null;
 	}

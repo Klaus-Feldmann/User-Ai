@@ -26,6 +26,7 @@ const proof = 'a'.repeat(32) + '.' + 'b'.repeat(64);
 let phase = 'pending';
 let wikiReviews = false;
 const reviews = new Map();
+let savedSubject;
 process.on('message', ({ phase: next }) => {
 	if (next === 'wiki-reviews') wikiReviews = true;
 	else if (next === 'approve-order') {
@@ -58,13 +59,23 @@ globalThis.fetch = async (target, options) => {
 					: Response.json({ error: { code: 'userai-connection-required' } });
 			}
 			const params = new URLSearchParams(String(options.body));
-			const page = { title: 'Vorlage:Beispiel', pageid: 42, ns: 10, revisions: [{ revid: 45, slots: { main: { content: 'Beispiel' } } }] };
+			const page = { title: 'Vorlage:Beispiel', pageid: 42, ns: 10, revisions: [{ revid: savedSubject ? 46 : 45, parentid: 45, slots: { main: { content: 'Beispiel' } } }] };
 			if (params.get('generator') === 'categorymembers' || params.get('titles') === page.title)
 				return Response.json({ query: { pages: [page] } });
 			if (operation === 'validate-subject') data = { violations: [] };
 			if (operation === 'sws-get-page-subjects') data = { data: JSON.stringify({ mainSubjectId: 'E1' }) };
 			if (operation === 'sws-get-subject') data = { data: JSON.stringify({ subjects: { E1: { id: 'E1', pageId: 42, pageTitle: 'Vorlage:Beispiel', schema: { id: 'S11' }, descriptions: {}, fieldKeyVersion: 1, statements: { FQ1: { propertyType: 'select', value: ['dewiki'] }, ...(wikiReviews ? { FK4: { propertyType: 'page', value: ['Kategorie:Testkategorie2'] } } : {}) } } } }) };
-			if (url.pathname === '/w/rest.php/uai/v0/subject/E1' && options.method === 'PUT') return Response.json({ status: 'updated' });
+			if (operation === 'sws-get-subject' && savedSubject) {
+				const { subjects } = JSON.parse(data.data);
+				data.data = JSON.stringify({ subjects: { E1: { ...subjects.E1, ...savedSubject } } });
+			}
+			if (url.pathname === '/w/rest.php/uai/v0/subject/E1' && options.method === 'PUT') {
+				const payload = JSON.parse(options.body);
+				if (payload.statements.FK3) {
+					savedSubject = { statements: payload.statements, descriptions: payload.descriptions };
+				}
+				return Response.json({ status: 'updated' });
+			}
 			if (operation === 'schema') data = { schema: { id: 'S11', propertyDefinitions: { FQ1: { options: [{ label: 'Wikipedia (de)', id: 'dewiki' }] }, FK3: { type: 'page', labels: { de: 'Hauptkategorie' } }, FK4: { type: 'page', multiple: true } } } };
 			if (params.get('meta') === 'userinfo') {
 				return Response.json({ query: { userinfo: { id: 7, name: 'Sophos' } } });
@@ -86,7 +97,7 @@ globalThis.fetch = async (target, options) => {
 			}
 			if (operation === 'catalog') data = { data: JSON.stringify(catalog) };
 			if (operation === 'next-order-number') data = { number: ++orderNumber, user: 'Sophos' };
-			if (operation === 'save-progress' && ['running', 'paused', 'decision', 'completed', 'stopped'].includes(params.get('status'))) data = { updatedAt: 123 };
+			if (operation === 'save-progress' && ['running', 'paused', 'decision', 'draft', 'fields', 'approved', 'completed', 'stopped'].includes(params.get('status'))) data = { updatedAt: 123 };
 			if (operation === 'context') data = { catalogVersion: 1, actorId: 7, progressEnabled: true, wikiOrderReview: wikiReviews };
 			if (operation === 'order-review-create' && wikiReviews) {
 				const id = params.get('id');

@@ -2,7 +2,7 @@
 
 User AI connects an AI assistant to a MediaWiki account. A supervisor can approve connections and proposed work and follow its progress in the wiki. The optional SemanticWikiSchema integration lets the assistant read and edit entity data using the connected account's permissions.
 
-User AI **0.1.1 beta** contains version **0.1.1** of both the MediaWiki extension and the local MCP server.
+User AI **0.2.1** includes version **0.2.1** of the MediaWiki extension and the local MCP server. See the [release notes](RELEASE-NOTES-0.2.1.md) for the updated order workflow.
 
 ## Installation
 

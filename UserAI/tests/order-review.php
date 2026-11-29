@@ -90,6 +90,7 @@ namespace {
 	check( substr_count( $fixture->html, 'Langer Auftrag' ) === 250, 'Full draft must render.' );
 	check( str_contains( $fixture->html, '&lt;script&gt;Text&lt;/script&gt;' ), 'Draft has to be escaped.' );
 	check( strpos( $fixture->html, 'userai-review-text' ) < strpos( $fixture->html, '<form>' ), 'Decisions must be outside the scrolling region.' );
+	check( str_contains( $fixture->html, 'userai-order-review-approve-package' ), 'A package decision needs its own label.' );
 	$fixture->posted = true;
 	$fixture->form = [ 'token' => 'wrong', 'decision' => 'approved' ];
 	$page->execute( 'review-id' );
@@ -108,11 +109,33 @@ namespace {
 	$fixture = SpecialUserAIOrderReview::$fixture = new ReviewFixture();
 	$fixture->row->uaior_status = 'approved';
 	$page->execute( 'review-id' );
-	check( str_contains( $fixture->html, 'userai-order-review-stop' ) &&
+	check( str_contains( $fixture->html, 'userai-order-review-revoke-package' ) &&
 		!str_contains( $fixture->html, 'userai-order-review-approve' ), 'Approved changes need a stop action.' );
 	$fixture->posted = true;
 	$fixture->form = [ 'token' => 'token-review-id', 'decision' => 'stopped' ];
 	$page->execute( 'review-id' );
 	check( $fixture->row->uaior_status === 'stopped', 'The owner could not stop an approved order.' );
-	echo "9 order review page checks passed.\n";
+	$fixture->posted = false;
+	$fixture->form = [];
+	$fixture->row->uaior_phase = 'report';
+	$fixture->row->uaior_task = 'Sophos · Auftrag 60';
+	$fixture->row->uaior_text = "Nicht bearbeitete Vorlagen\n- Vorlage:Tutorials/Doku · Grund";
+	$fixture->row->uaior_status = 'pending';
+	$fixture->html = '';
+	$page->execute( 'review-id' );
+	check( str_contains( $fixture->html, 'Auftrag 60' ) && str_contains( $fixture->html, 'Tutorials/Doku · Grund' ) &&
+		str_contains( $fixture->html, 'userai-review-report' ) &&
+		str_contains( $fixture->html, 'userai-order-review-confirm' ), 'Review does not show the whole report.' );
+	$fixture->row->uaior_status = 'approved';
+	$fixture->html = '';
+	$page->execute( 'review-id' );
+	check( str_contains( $fixture->html, 'Auftrag 60' ) && str_contains( $fixture->html, 'Tutorials/Doku · Grund' ) &&
+		!str_contains( $fixture->html, '<form>' ) &&
+		end( $fixture->messages ) === 'userai-order-report-confirmed', 'Confirmed report cannot be read without a form.' );
+	$fixture->html = '';
+	$fixture->viewer = 7;
+	$page->execute( 'review-id' );
+	check( $fixture->html === '' && end( $fixture->messages ) === 'userai-order-review-unavailable',
+		'Confirmation exposed the report to another account.' );
+	echo "Order review page checks passed.\n";
 }
