@@ -4,7 +4,8 @@ import { join } from 'node:path';
 
 import { idPattern, prepare, selectionSchema, withOrder } from './template-order.mjs';
 import { entityFieldChangeSchema, entityFieldReviewText } from './entity-field-order.mjs';
-import { changeReviewText, orderChangesSchema } from './order-changes.mjs';
+import { changeReviewText, orderChangesSchema, swsProposalsSchema } from './order-changes.mjs';
+import { listKey } from './order-checkpoint.mjs';
 export const draftText = record => record.entwurf +
 	(record.feldAenderung ? '\n\n' + entityFieldReviewText(record.feldAenderung) : '');
 export function draftTextWithIntro(text, reason) {
@@ -29,6 +30,8 @@ export const schema = {
 	type: 'object', additionalProperties: false,
 	properties: {
 		aenderungen: orderChangesSchema,
+		swsVorschlaege: { anyOf: [swsProposalsSchema, listKey],
+			description: 'Kompakte SWS-Änderungsvorschläge oder Name ihrer gespeicherten Arbeitsliste. UAI ergänzt vorhandene Feldwerte und prüft die Ausgangsrevision.' },
 		vorlagen: selectionSchema,
 		feldAenderung: entityFieldChangeSchema,
 		vorlagenauftrag: { type: 'boolean', description: 'Kompatibilität für bisherige Vorlagenaufrufe. Neue Aufträge verwenden aenderungen.' },
@@ -55,6 +58,7 @@ export const schema = {
 
 export async function auftrag(args, { directory, allocate, notify, ask, read, clearReport }) {
 	if (!directory) throw new Error('Der Auftragsspeicher ist nicht eingerichtet.');
+	if (args.swsVorschlaege !== undefined) throw new Error('SWS-Vorschläge benötigen die Wiki-Auftragsfreigabe.');
 	if (Object.hasOwn(args, 'id')) {
 		if (args.vorlagenauftrag !== undefined || Object.hasOwn(args, 'entwurf') || !new RegExp(idPattern).test(args.id)) throw new Error('Zum Abruf nur die Auftrags-ID angeben.');
 		if (args.vorlagen) {

@@ -41,6 +41,7 @@ test('An approved order survives a new MCP session at both approval boundaries',
 	async function session() {
 		const server = createSessionServer({
 			wiki: 'wiki.test', orderDirectory, allowPageWrites: true,
+			verifyConnection: async () => true,
 			reconnect: async () => ({ status: 'active', definitions }),
 		});
 		const requests = new Map();
@@ -89,6 +90,9 @@ test('An approved order survives a new MCP session at both approval boundaries',
 
 	await research('uai-call', { tool: 'get-agent-context' });
 	assert.equal(reads.length, 1);
+	assert.equal(notices.at(-1).status, 'approved');
+	await research('uai-call', { tool: 'get-agent-context', auftragsId: id });
+	assert.equal(reads.length, 2);
 	assert.equal(notices.at(-1).status, 'running');
 	const fortsetzung = { cursor: 'test-cursor', titel: ['Test'], vorbereitet: [{ title: 'Test', source: 'Text' }] };
 	const checkpoint = await research('uai-save-progress', { task: 'Test', status: 'running', summary: 'Eine Seite geprüft.', fortsetzung });
@@ -98,7 +102,17 @@ test('An approved order survives a new MCP session at both approval boundaries',
 	const review = await session();
 	const resumed = (await review('auftrag', { id })).structuredContent;
 	assert.equal(resumed.naechsterSchritt.aktion, 'recherche_fortsetzen');
-	assert.deepEqual(resumed.naechsterSchritt.zwischenstand.daten, fortsetzung);
+	assert.equal(resumed.naechsterSchritt.zwischenstand.daten, undefined);
+	assert.deepEqual(resumed.naechsterSchritt.zwischenstand.listen,
+		[{ name: 'titel', anzahl: 1 }, { name: 'vorbereitet', anzahl: 1 }]);
+	assert.equal((await review('uai-arbeitsstand', { auftragsId: id, feld: 'cursor' })).structuredContent.wert, 'test-cursor');
+	assert.deepEqual((await review('uai-arbeitsstand', { auftragsId: id, feld: 'titel' })).structuredContent.eintraege, ['Test']);
+	const packet = { task: 'Test', status: 'running', summary: 'Liste ergänzt.',
+		paket: { liste: 'titel', offset: 1, eintraege: ['Zweite Seite', 'Dritte Seite'] } };
+	assert.equal((await review('uai-save-progress', packet)).isError, undefined);
+	assert.equal((await review('uai-save-progress', packet)).isError, undefined);
+	const page = (await review('uai-arbeitsstand', { auftragsId: id, feld: 'titel', offset: 1, limit: 1 })).structuredContent;
+	assert.deepEqual(page, { liste: 'titel', anzahl: 3, offset: 1, eintraege: ['Zweite Seite'], naechsterOffset: 2 });
 
 	const args = { title: 'Test', source: 'Text', comment: 'Test' };
 	const writeReview = await review('auftrag', { id, aenderungen: [{ werkzeug: 'create-page', argumente: args }] });
@@ -111,11 +125,12 @@ test('An approved order survives a new MCP session at both approval boundaries',
 	const approvedWrite = (await save('auftrag', { id })).structuredContent;
 	assert.equal(approvedWrite.freigegebenePhase, 'fields');
 	assert.equal(approvedWrite.naechsterSchritt.aktion, 'speichern');
-	assert.deepEqual(approvedWrite.naechsterSchritt.argumente, args);
+	assert.equal(approvedWrite.naechsterSchritt.argumente, undefined);
 	assert.equal(approvedWrite.arbeitsphaseBegonnen, false);
 	assert.equal(writes.length, 0);
-	const updated = await save('create-page', { ...args, auftragsId: id });
+	const updated = await save('uai-schreibpaket', { auftragsId: id, limit: 1 });
 	assert.equal(updated.isError, undefined, JSON.stringify(updated));
+	assert.equal(updated.structuredContent.schreibvorgänge.ausgeführt, 1);
 	assert.equal(writes.length, 1);
 	assert.equal((await save('auftrag', { id })).structuredContent.naechsterSchritt.aktion, 'ergebnis_pruefen');
 	assert.ok((await save('create-page', { ...args, auftragsId: id })).isError);

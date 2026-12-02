@@ -18,7 +18,59 @@ use OverflowException;
 
 final class EntitySearch {
 
+	public static function resolveFields( array &$query, array $definitions ): ?array {
+		$keysByName = [];
+		foreach ( $definitions as $key => $definition ) {
+			foreach ( (array)( $definition->labels ?? [] ) as $label ) {
+				if ( is_string( $label ) && $label !== '' ) {
+					$keysByName[$label][$key] = (string)$key;
+				}
+			}
+		}
+		$resolved = [];
+		foreach ( [ ...$query['fields'], ...array_column( $query['filters'], 'field' ) ] as $field ) {
+			if ( array_key_exists( $field, $definitions ) ) {
+				$resolved[$field] = $field;
+				continue;
+			}
+			$keys = array_values( $keysByName[$field] ?? [] );
+			if ( $keys === [] ) {
+				return [ 'error' => 'unknown-field', 'field' => $field ];
+			}
+			if ( count( $keys ) > 1 ) {
+				return [ 'error' => 'ambiguous-field', 'field' => $field, 'fieldKeys' => $keys ];
+			}
+			$resolved[$field] = $keys[0];
+		}
+		foreach ( $query['fields'] as &$field ) {
+			$field = $resolved[$field];
+		}
+		foreach ( $query['filters'] as &$filter ) {
+			$filter['field'] = $resolved[$filter['field']];
+		}
+		return null;
+	}
+
 	public function execute( object $schema, array $query, Authority $authority ): array {
+		$started = hrtime( true );
+		$cursor = $query['cursor'];
+		$fallback = [];
+		if ( ( $query['strategy'] ?? 'scan' ) === 'graph'
+			&& ( $cursor === '' || EntityGraphSearch::isGraphCursor( $cursor ) ) ) {
+			$candidates = EntityGraphSearch::getCandidates( $schema, $query, $authority );
+			if ( isset( $candidates['ids'] ) ) {
+				return $this->checkCandidates( $schema, $query, $authority, $candidates['ids'], $candidates['nextCursor'], true )
+					+ [ 'strategy' => 'graph', 'coverage' => 'candidate-only', 'elapsedMs' => self::elapsedMs( $started ) ];
+			}
+			if ( $cursor !== '' ) {
+				return [ 'error' => $candidates['reason'] ];
+			}
+			$fallback = [ 'fallbackReason' => $candidates['reason'] ];
+		}
+		if ( EntityGraphSearch::isGraphCursor( $cursor ) ) {
+			return [ 'error' => 'invalid-cursor' ];
+		}
+
 		$sws = SWSExtension::getInstance();
 		$sort = SubjectSummarySort::Page;
 		$direction = SortDirection::Ascending;
@@ -33,23 +85,38 @@ final class EntitySearch {
 			after: $cursor,
 			limit: $query['limit']
 		) );
+		$ids = array_map( static fn ( $summary ) => $summary->subjectId, $listing->summaries );
+		return $this->checkCandidates( $schema, $query, $authority, $ids, $listing->nextCursor?->encode(), false )
+			+ [ 'strategy' => 'scan', 'elapsedMs' => self::elapsedMs( $started ) ] + $fallback;
+	}
 
+	private static function elapsedMs( int $started ): int {
+		return (int)round( ( hrtime( true ) - $started ) / 1000000 );
+	}
+
+	private function checkCandidates(
+		object $schema, array $query, Authority $authority, array $ids, ?string $nextCursor, bool $fromGraph
+	): array {
+		$sws = SWSExtension::getInstance();
 		$matches = [];
 		$unverified = [];
 		$bytes = 0;
-		foreach ( $listing->summaries as $summary ) {
-			$id = $summary->subjectId;
+		foreach ( $ids as $id ) {
 			$presenter = new RestGetSubjectPresenter();
 			$sws->newGetSubjectQuery( $presenter, $authority )->execute( $id, true, false );
 			$subject = $presenter->getJsonArray()['subjects'][$id] ?? null;
 			if ( $subject === null ) {
-				$unverified[] = [ 'id' => $id, 'reason' => 'No readable entity returned.' ];
+				if ( !$fromGraph ) {
+					$unverified[] = [ 'id' => $id, 'reason' => 'No readable entity returned.' ];
+				}
 				continue;
 			}
 			$subjectSchema = $subject['schema'];
 			$subjectSchemaId = is_array( $subjectSchema ) ? ( $subjectSchema['id'] ?? null ) : $subjectSchema;
 			if ( $subjectSchemaId !== ( $schema->id ?? $query['schema'] ) ) {
-				$unverified[] = [ 'id' => $id, 'reason' => 'Entity schema changed or could not be verified.' ];
+				if ( !$fromGraph ) {
+					$unverified[] = [ 'id' => $id, 'reason' => 'Entity schema changed or could not be verified.' ];
+				}
 				continue;
 			}
 
@@ -71,8 +138,8 @@ final class EntitySearch {
 		return [
 			'matches' => $matches,
 			'unverified' => $unverified,
-			'inspected' => count( $listing->summaries ),
-			'nextCursor' => $listing->nextCursor?->encode(),
+			'inspected' => count( $ids ),
+			'nextCursor' => $nextCursor,
 		];
 	}
 
@@ -121,6 +188,7 @@ final class EntitySearch {
 	public static function validate( array $query ): void {
 		if (
 			!is_string( $query['schema'] ?? null ) || $query['schema'] === '' ||
+			!in_array( $query['strategy'] ?? 'scan', [ 'scan', 'graph' ], true ) ||
 			!is_int( $query['limit'] ?? null ) || $query['limit'] < 1 || $query['limit'] > 25 ||
 			!is_string( $query['cursor'] ?? null ) || strlen( $query['cursor'] ) > 4096 ||
 			!is_string( $query['descriptionContains'] ?? null ) || mb_strlen( $query['descriptionContains'] ) > 255 ||

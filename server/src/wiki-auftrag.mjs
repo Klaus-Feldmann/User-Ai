@@ -28,11 +28,13 @@ export async function noteResearchActivity(record, save, notify, now = Date.now(
 }
 
 export async function wikiAuftrag(args, services) {
-	const { directory, allocate, notify, read, clearReport, review, validateWrite, verifyApproval } = services;
+	const { directory, allocate, notify, read, clearReport, review, validateWrite, validateProposals, verifyApproval } = services;
+	const changes = args.aenderungen ?? args.swsVorschlaege;
+	if (args.aenderungen && args.swsVorschlaege) throw new Error('Nur eine Form der Änderungsliste pro Aufruf angeben.');
 	if (!directory) throw new Error('Der Auftragsspeicher ist nicht eingerichtet.');
 	if (!args.id) {
 		const entwurf = args.entwurf?.trim();
-		if (!entwurf || args.aktion || args.bericht || args.aenderungen || args.seitenabbruch || args.waitSeconds !== undefined)
+		if (!entwurf || args.aktion || args.bericht || changes || args.seitenabbruch || args.waitSeconds !== undefined)
 			throw new Error('Vollständigen Auftragsentwurf vorlegen.');
 		if (args.feldAenderung && (args.vorlagenauftrag || args.vorlagen || !Object.hasOwn(args.feldAenderung, 'value')))
 			throw new Error('Einzelfeldauftrag mit Feldwert separat von einer Vorlagenanreicherung vorlegen.');
@@ -57,11 +59,11 @@ export async function wikiAuftrag(args, services) {
 		}
 	}
 	if (args.entwurf !== undefined || args.vorlagenauftrag !== undefined || args.feldAenderung !== undefined ||
-		(args.waitSeconds !== undefined && (args.aktion || args.vorlagen || args.aenderungen || args.bericht)) ||
-		(args.vorlagen && (args.aenderungen || args.aktion || args.bericht)) ||
-		(args.aenderungen && (args.aktion || args.bericht)) ||
+		(args.waitSeconds !== undefined && (args.aktion || args.vorlagen || changes || args.bericht)) ||
+		(args.vorlagen && (changes || args.aktion || args.bericht)) ||
+		(changes && (args.aktion || args.bericht)) ||
 		(args.bericht && args.aktion !== 'abschliessen') ||
-		(args.seitenabbruch && (args.aktion || args.bericht || args.vorlagen || args.aenderungen || args.waitSeconds !== undefined))) {
+		(args.seitenabbruch && (args.aktion || args.bericht || args.vorlagen || changes || args.waitSeconds !== undefined))) {
 		throw new Error('Auftragsentscheidung separat abrufen.');
 	}
 	return withOrder(directory, args.id, async (record, save) => {
@@ -70,16 +72,16 @@ export async function wikiAuftrag(args, services) {
 			record.status = status;
 			await save();
 		};
-		const fields = async (selection, allgemein = false) => {
+		const fields = async (selection, allgemein = false, compact = false, prepared) => {
 			await notify(record.name, 'running', 'Die Änderungen werden für die Schreibfreigabe geprüft.');
 			record.arbeitsphaseBegonnen = true;
 			record.letzteAktivitaet = Date.now();
 			await save();
 			try {
 				const report = issue => recordPageIssue(record, issue);
-				record.candidates = allgemein
-					? await prepareChanges(read, validateWrite, selection, report)
-					: await prepare(read, selection, report);
+				record.candidates = prepared ?? (allgemein
+					? await prepareChanges(read, validateWrite, selection, report, compact)
+					: await prepare(read, selection, report));
 			} catch (error) {
 				if (error.code === 'userai-connection-required' || error.cause?.code === 'userai-connection-required') throw error;
 				record.status = 'unterbrochen';
@@ -108,14 +110,22 @@ export async function wikiAuftrag(args, services) {
 
 		if (args.aktion !== 'anhalten' && ['freigegeben', 'feldfreigabe-ausstehend'].includes(record.status) &&
 			!await verifyApproval(record, save, 'draft')) return record;
-		if (record.review && ((args.aktion && args.aktion !== 'anhalten') || args.vorlagen || args.aenderungen || args.seitenabbruch))
+		if (record.review && ((args.aktion && args.aktion !== 'anhalten') || args.vorlagen || changes || args.seitenabbruch))
 			throw new Error('Offene Entscheidung im Wiki treffen und unter derselben ID abrufen.');
-		if (args.aenderungen) {
+		if (changes) {
 			if (record.status !== 'freigegeben' || !record.allgemein)
 				throw new Error('Kein offener Auftrag für diese Änderungsliste.');
 			if (record.aenderungsfreigabe?.some(plan => !settledChange(plan)))
 				throw new Error('Vorherige Änderungsliste zuerst vollständig abarbeiten.');
-			await fields(args.aenderungen, true);
+			const compact = args.swsVorschlaege !== undefined;
+			const stored = record.rechercheStand?.daten;
+			const proposals = typeof changes === 'string'
+				? stored && Object.hasOwn(stored, changes) && stored[changes] : changes;
+			const validated = compact ? await validateProposals(proposals) : changes;
+			const cached = typeof changes === 'string' ? record.swsVorbereitung : undefined;
+			if (typeof changes === 'string' && (cached?.liste !== changes || cached.offset !== validated.length))
+				throw new Error('Die gespeicherten Vorschläge zuerst mit uai-sws-vorschlaege-pruefen vollständig vorbereiten.');
+			await fields(validated, true, compact, cached?.plans);
 		} else if (args.seitenabbruch) {
 			if (record.status !== 'freigegeben') throw new Error('Kein offener Auftrag für diesen Seitenabbruch.');
 			const { titel, schritt, grund } = args.seitenabbruch;
@@ -219,6 +229,7 @@ export async function wikiAuftrag(args, services) {
 					(record.bearbeiteteFreigaben ??= []).push(record.aenderungsfreigabe);
 				record.aenderungsfreigabe = record.candidates;
 				delete record.lastWrittenRevisions;
+				delete record.swsVorbereitung;
 			}
 			else record.targets = record.candidates;
 		}

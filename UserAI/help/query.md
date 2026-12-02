@@ -8,10 +8,22 @@ For field-specific filters, discover the relevant schema and inspect the needed 
 
 Use class, short description and application/use-case text as complementary selection evidence, without over-restricting to one class or one literal substring. Read the documentation for selected candidates when usage details are needed. Categories provide additional candidates and conceptual context, and are not relegated to a last-resort path.
 
-sws-query-entities is a portable fallback for stored field filtering: it inspects one bounded page of schema members and their fields, not an indexed full-catalogue search. Its filters are AND-combined. equals compares primitive parts (select option IDs); contains is case-insensitive for textual parts. Follow nextCursor even when a page contains no matches. A complete negative would require inspecting every relevant page and establishing sufficient coverage/freshness. Derived/external data-view values are not included.
+sws-query-entities uses a bounded scan of schema members by default. Its filters are AND-combined. equals compares primitive parts (select option IDs); contains is case-insensitive for textual parts. Follow nextCursor even when a page contains no matches. A complete negative requires inspecting every relevant page and establishing sufficient coverage. Derived/external data-view values are not included.
+
+Use the field key or an unambiguous localized label from the schema for filters and returned fields. Returned statements use stable field keys. An ambiguous label returns the possible keys.
+
+Set strategy to graph for quick candidates on installations with the native SWS SPARQL projection and query access. The graph prefilters stored text fields and own entity descriptions. The published entity and all requested filters are checked with the caller's permissions. Graph results have candidate-only coverage, including when empty. Use strategy scan when completeness is required. The result reports the strategy, inspected count, and elapsedMs.
 
 Graph capability information guides selection: known missing backends are not used, but unknown configuration does not block a requested read-only query. Actual endpoint responses establish success or failure, without treating transient errors as missing configuration. An unknown-configuration attempt carries a queryAdvisory text block.
 
 Search indexes, category membership and graph projections can lag behind saves while runJobs executes. A successful query or exhausted pagination does not prove current or global coverage. Verify known candidate pages/entities directly where needed, and use sws-get-processing-status for per-page evidence. Do not resave pages, change schemas or trigger rebuilds merely because an index result is empty.
 
 Own entity-level descriptions from the identity header are also selection evidence; they need not be schema attributes. SWS exposes them as localized descriptions metadata. Use indexed text to find candidates when supported, then read their descriptions through sws-get-subject or sws-get-page-subjects. The stored-field fallback only filters schema statements and does not pretend identity descriptions are statement keys.
+
+## Queries over page sets
+
+Discover local namespace names and IDs with get-namespace-info. Use list-pages for a full namespace scan. Continue to the end even if one batch has zero matches. For a category, a text search or a list provided by the user, get-page-facts reads the same facts by page ID or title. list-pages can fetch facts inline for the current batch.
+
+Choose categories to read direct category memberships, including hidden categories. Choose swsEntityPresence where offered to check all published SWS entities on each page. An empty list or false indicates verified absence. A null fact is unverified.
+
+Use where with present or absent to combine conditions. For a count, select result=count and add the counts across batches. Keep unverified cases out of the confirmed match count. Reuse these operations for new questions and choose the page source and facts from the user's wording.

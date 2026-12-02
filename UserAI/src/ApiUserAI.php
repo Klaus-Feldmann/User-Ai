@@ -12,6 +12,7 @@ use InvalidArgumentException;
 use JsonException;
 use OverflowException;
 use AEWI\SWS\Application\SubjectSummaries\InvalidSubjectSummaryCursorException;
+use AEWI\SWS\Domain\Page\PageId;
 use AEWI\SWS\Domain\Schema\SchemaName;
 use AEWI\SWS\Presentation\RestGetSchemaPresenter;
 use MediaWiki\Title\TitleValue;
@@ -101,6 +102,7 @@ final class ApiUserAI extends ApiBase {
 					'progressEnabled' => $config->get( 'UserAIRequireConnectionApproval' ),
 					'wikiOrderReview' => $config->get( 'UserAIRequireConnectionApproval' ),
 					'orderDraftIntro' => true,
+					'namespaceEntityScan' => $hasSws,
 					'catalogVersion' => 1,
 					'helpTopics' => self::TOPICS,
 					'profile' => $this->readProfile( $hasSws ),
@@ -124,7 +126,7 @@ final class ApiUserAI extends ApiBase {
 					'accessPolicy' => 'Access this wiki exclusively through UAI. Other access paths or external sources require separate, explicit supervisor approval for the specific access. Stop the task and report the tool, affected step and observed failure if a required UAI tool is missing or fails technically.',
 					'sourcePolicy' => $config->get( 'UserAISourcePolicy' ) ??
 						'Combine wiki full-text search, categories and structured data as appropriate. Cite the wiki pages or entities used. Verify known candidates directly when indexes may lag.',
-					'operations' => $hasSws ? [ 'context', 'help', 'catalog', 'profile-template', 'subject', 'page-subjects', ...self::SCHEMA_OPERATIONS ] : [ 'context', 'help', 'catalog', 'profile-template' ],
+					'operations' => $hasSws ? [ 'context', 'help', 'catalog', 'profile-template', 'subject', 'page-subjects', 'page-entity-presence', ...self::SCHEMA_OPERATIONS ] : [ 'context', 'help', 'catalog', 'profile-template' ],
 				];
 				break;
 			case 'catalog':
@@ -152,6 +154,15 @@ final class ApiUserAI extends ApiBase {
 				$presenter = new RestGetPageSubjectsPresenter();
 				SWSExtension::getInstance()->newGetPageSubjectsQuery( $presenter, $authority )->execute( $params['pageid'] );
 				$reply = [ 'version' => self::VERSION, 'data' => json_encode( $presenter->getJsonArray(), JSON_THROW_ON_ERROR ) ];
+				break;
+			case 'page-entity-presence':
+				if ( !$hasSws ) {
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+				}
+				$reply = [
+					'version' => self::VERSION,
+					'data' => json_encode( (object)$this->pageEntityPresence( $params['entitypageids'] ?? '' ), JSON_THROW_ON_ERROR ),
+				];
 				break;
 			case 'schemas':
 			case 'schema':
@@ -412,11 +423,9 @@ final class ApiUserAI extends ApiBase {
 			if ( $schema === null ) {
 				return [ 'error' => 'schema-not-found' ];
 			}
-			$fields = (array)( $schema->propertyDefinitions ?? [] );
-			foreach ( [ ...$query['fields'], ...array_column( $query['filters'], 'field' ) ] as $key ) {
-				if ( !array_key_exists( $key, $fields ) ) {
-					return [ 'error' => 'unknown-field', 'field' => $key ];
-				}
+			$error = EntitySearch::resolveFields( $query, (array)( $schema->propertyDefinitions ?? [] ) );
+			if ( $error !== null ) {
+				return $error;
 			}
 			return ( new EntitySearch() )->execute( $schema, $query, $this->getAuthority() );
 		} catch ( InvalidSubjectSummaryCursorException ) {
@@ -426,6 +435,27 @@ final class ApiUserAI extends ApiBase {
 		} catch ( OverflowException ) {
 			return [ 'error' => 'response-too-large' ];
 		}
+	}
+
+	private function pageEntityPresence( string $requestedIds ): array {
+		if ( strlen( $requestedIds ) > 1600 || !preg_match( '/\A[1-9][0-9]{0,14}(?:\|[1-9][0-9]{0,14}){0,99}\z/D', $requestedIds ) ) {
+			$this->dieWithError( 'userai-invalid-id', 'userai-invalid-id' );
+		}
+		$subjects = SWSExtension::getInstance()->getSubjectRepository();
+		$authority = $this->getAuthority();
+		$states = [];
+		foreach ( array_unique( explode( '|', $requestedIds ) ) as $id ) {
+			$pageId = (int)$id;
+			$title = Title::newFromID( $pageId );
+			if ( $title === null || !$authority->authorizeRead( 'read', $title ) ) {
+				$states[$pageId] = 'unverified';
+				continue;
+			}
+			// Use the same published page data as page-subjects, including non-main Subjects.
+			$pageSubjects = $subjects->getSubjectsByPageId( new PageId( $pageId ) );
+			$states[$pageId] = $pageSubjects->getAllSubjects()->asArray() === [] ? 'without-entities' : 'with-entities';
+		}
+		return $states;
 	}
 
 	private function readSubject( string $id ): array {
@@ -460,7 +490,7 @@ final class ApiUserAI extends ApiBase {
 
 	public function getAllowedParams(): array {
 		return [
-			'operation' => [ self::PARAM_TYPE => [ ...self::HANDSHAKE, ...self::REVIEW_OPERATIONS, 'next-order-number', 'clear-reviewed-report', 'save-progress', 'context', 'help', 'catalog', 'profile-template', 'subject', 'page-subjects', ...self::SCHEMA_OPERATIONS ], self::PARAM_REQUIRED => true ],
+			'operation' => [ self::PARAM_TYPE => [ ...self::HANDSHAKE, ...self::REVIEW_OPERATIONS, 'next-order-number', 'clear-reviewed-report', 'save-progress', 'context', 'help', 'catalog', 'profile-template', 'subject', 'page-subjects', 'page-entity-presence', ...self::SCHEMA_OPERATIONS ], self::PARAM_REQUIRED => true ],
 			'reviewtext' => [ self::PARAM_TYPE => 'string' ],
 			'reviewdraftreason' => [ self::PARAM_TYPE => 'string' ],
 			'reviewphase' => [ self::PARAM_TYPE => OrderReviewStore::PHASES ],
@@ -473,6 +503,7 @@ final class ApiUserAI extends ApiBase {
 			'name' => [ self::PARAM_TYPE => 'string' ],
 			'cursor' => [ self::PARAM_TYPE => 'string' ],
 			'entityquery' => [ self::PARAM_TYPE => 'string' ],
+			'entitypageids' => [ self::PARAM_TYPE => 'string' ],
 			'pageid' => [ self::PARAM_TYPE => 'integer', self::PARAM_MIN => 1 ],
 		];
 	}

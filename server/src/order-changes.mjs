@@ -16,6 +16,23 @@ export const orderChangesSchema = {
 	},
 };
 
+export const swsProposalsSchema = {
+	type: 'array', minItems: 1, maxItems: maxOrderWrites,
+	items: {
+		type: 'object', additionalProperties: false, required: ['id', 'baseRevisionId'],
+		properties: {
+			id: { type: 'string', minLength: 1 },
+			baseRevisionId: { type: 'integer', minimum: 1 },
+			comment: { type: 'string' },
+			descriptions: { type: 'object', additionalProperties: { type: 'string' } },
+			felder: { type: 'object', additionalProperties: {
+				type: 'object', additionalProperties: false, required: ['propertyType', 'value'],
+				properties: { propertyType: { type: 'string', minLength: 1 }, value: {} },
+			} },
+		},
+	},
+};
+
 function fieldDiff(before, after) {
 	return Object.fromEntries([...new Set([...Object.keys(before), ...Object.keys(after)])]
 		.filter(key => !isDeepStrictEqual(before[key], after[key]))
@@ -61,15 +78,22 @@ export function checkOrderLimits(previous, pending = []) {
 	const writes = changes.reduce((sum, plan) => sum + (plan.writeCount ?? 1), 0);
 	if (writes > maxOrderWrites) throw new Error('Ein Auftrag erlaubt höchstens 1.000 Schreibvorgänge.');
 	const pages = new Set(changes.flatMap(plan => plan.pageTitles ?? (plan.titel ? [normalizedTitle(plan.titel)] : [])));
-	if (pages.size > maxOrderPages) throw new Error('Ein Auftrag erlaubt höchstens 500 unterschiedliche Seiten.');
+	if (pages.size > maxOrderPages) throw new Error('Ein Änderungsauftrag darf höchstens 500 unterschiedliche Seiten ändern.');
 	return { pages: pages.size, writes };
 }
 
-export async function prepareChanges(read, validateWrite, changes, onPageIssue) {
+export async function prepareChanges(read, validateWrite, changes, onPageIssue, compact = false, schemas = new Map()) {
 	const plans = [];
 	const seen = [];
-	for (const { werkzeug, argumente } of changes) {
-		const args = await validateWrite(werkzeug, argumente);
+	const readSchema = async name => {
+		if (!schemas.has(name)) schemas.set(name, (await read('sws-get-schema', { name })).schema);
+		return schemas.get(name);
+	};
+	if (compact && new Set(changes.map(item => item.id)).size !== changes.length)
+		throw new Error('Dieselbe Entität nur einmal pro Freigabe vorlegen.');
+	for (const entry of changes) {
+		const werkzeug = compact ? 'sws-update-subject' : entry.werkzeug;
+		let args = compact ? entry : await validateWrite(werkzeug, entry.argumente);
 		if (seen.some(plan => plan.werkzeug === werkzeug && (isDeepStrictEqual(plan.argumente, args) ||
 			(werkzeug === 'sws-update-subject' && plan.argumente.id === args.id)))) {
 			throw new Error('Denselben Schreibvorgang oder dieselbe Entität nur einmal pro Freigabe vorlegen.');
@@ -97,7 +121,18 @@ export async function prepareChanges(read, validateWrite, changes, onPageIssue) 
 			titel = current.pageTitle;
 			const page = await read('get-page', { title: titel, metadataOnly: true });
 			url = page.url;
-			plans.push(await prepareEntityChange(read, werkzeug, args, current, page));
+			if (compact) {
+				const { id, baseRevisionId, comment, descriptions, felder } = entry;
+				if (!Object.keys(descriptions ?? {}).length && !Object.keys(felder ?? {}).length)
+					throw new PageIssue('Keine Änderung an Feldern oder Beschreibungen angegeben.');
+				args = await validateWrite(werkzeug, {
+					id, baseRevisionId, ...(comment === undefined ? {} : { comment }),
+					fieldKeyVersion: current.fieldKeyVersion, label: current.label ?? '',
+					statements: { ...current.statements, ...felder },
+					...(descriptions ? { descriptions: { ...current.descriptions, ...descriptions } } : {}),
+				});
+			}
+			plans.push(await prepareEntityChange(read, readSchema, werkzeug, args, current, page));
 		} catch (error) {
 			const grund = localPageReason(error);
 			if (!onPageIssue || !grund) throw error;
@@ -107,11 +142,11 @@ export async function prepareChanges(read, validateWrite, changes, onPageIssue) 
 	return plans;
 }
 
-async function prepareEntityChange(read, werkzeug, args, current, page) {
+async function prepareEntityChange(read, readSchema, werkzeug, args, current, page) {
 	const plan = { werkzeug, argumente: args, titel: page.title, url: page.url, pageId: page.pageId, schema: current.schema.id,
 		pageTitles: [normalizedTitle(page.title)], writeCount: 1, beforeSubject: subjectValues(current) };
 	checkEntityChange(plan, page, current);
-	const { schema } = await read('sws-get-schema', { name: plan.schema });
+	const schema = await readSchema(plan.schema);
 	const fields = fieldDiff(current.statements, args.statements);
 	for (const [key, entry] of Object.entries(fields)) {
 		const field = Object.hasOwn(schema.propertyDefinitions, key) ? schema.propertyDefinitions[key] : undefined;

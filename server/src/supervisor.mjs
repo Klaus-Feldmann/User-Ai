@@ -23,14 +23,21 @@ export function supervisorSession({ wikiUrl, actionFor, open = requestBrowserOpe
 	let pending;
 	let active;
 
+	async function isActive() {
+		const proof = active;
+		if (!proof) return false;
+		const status = await handshake(actionFor(proof), 'connection-claim');
+		if (active !== proof) return false;
+		if (status.status === 'active') return true;
+		active = undefined;
+		return false;
+	}
+
 	return {
+		isActive,
 		async connect({ waitSeconds = 0, signal, fresh: renew = false, ask, locale } = {}) {
 			if (renew) active = undefined;
-			if (active) {
-				const status = await handshake(actionFor(active), 'connection-claim');
-				if (status.status === 'active') return { status: 'active', proof: active };
-				active = undefined;
-			}
+			if (await isActive()) return { status: 'active', proof: active };
 			if (pending) {
 				const deadline = Math.min(now() + waitSeconds * 1000, pending.expiresAt * 1000);
 				for (;;) {

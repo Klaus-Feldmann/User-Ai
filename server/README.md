@@ -1,9 +1,96 @@
-# UAI MCP Server 0.2.1
+# UAI MCP Server 0.3.4-beta
 
 Eigenständiger MCP-Server über stdio für User AI ab 0.1.0-beta.4.
 Softwaredesign Klaus Feldmann / AufEinWort, Programmierung ChatGPT / Sophos.
 Der Server verwendet den UAI-Referenzclient und das offizielle TypeScript-SDK
 von Model Context Protocol (Apache-2.0). Das Paket ist GPL-2.0-or-later.
+
+## Update des MCP-Servers von 0.3.3-beta
+
+1. Auf dem M2 das Update entpacken.
+2. Den installierten Serverordner (mit `src/start.mjs`) angeben und
+   `./server/update.sh "/Pfad/zum/installierten/server"` ausführen.
+   Das Skript sichert die bisherige Version.
+3. ChatGPT neu starten. Bei der nächsten Verbindungsfreigabe meldet sich der
+   Server als `0.3.4-beta`.
+
+Für die schnelle Graphsuche wird die MediaWiki-Erweiterung UserAI 0.3.4-beta benötigt.
+Es gibt keine Datenbankmigration.
+
+Eine fehlende Seite beim Detailabruf mit `sws-get-page-subjects` wird mit
+Seitentitel oder Seiten-ID gemeldet. Bei einer fehlenden Seite für die
+Zusatzrecherche kann der Auftrag weiterlaufen. Für die reine Prüfung auf
+veröffentlichte SWS-Entitäten empfiehlt sich direkt `get-page-facts`.
+`uai-call` kann beim Detailabruf mit `fallbackToEntityPresence: true`
+nach einem technischen Fehler einmal den Existenzstatus abrufen. Nur ein
+bestätigtes Ergebnis erlaubt die Fortsetzung auf dieser Grundlage.
+
+## Beginn einer Wiki-Suche
+
+Vor der ersten Abfrage zu einer neuen Suchfrage gibt die KI in der ersten
+Fortschrittsmeldung kurz wieder, wie sie die Frage verstanden hat. Die
+Suche läuft anschließend ohne zusätzliche Freigabe.
+
+Nach der Verbindungsfreigabe meldet `uai-connect` die verfügbare
+Schemasuche als `swsSearchAvailable`. Die KI liest die Felddefinitionen
+des passenden Schemas und nutzt ihre Informationsträger zusammen mit der
+MediaWiki-Standardsuche. `search-page` liefert mit `includeSnippet: true`
+auch Trefferausschnitte. Gute Treffer können über ihre tatsächlichen
+Wiki-Kategorien und Einbindungen weitere Seiten erschließen.
+
+`sws-query-entities` kann mit `strategy: "graph"` Kandidaten aus dem nativen
+SWS-SPARQL-Graphen ermitteln und an den veröffentlichten Entitäten prüfen.
+Die Suche ist für gespeicherte Textfelder und Entitätsbeschreibungen
+verfügbar. Bei vollständigen Listen und belastbaren Negativaussagen ist
+ein Schema-Durchlauf mit `strategy: "scan"` erforderlich. Die Abfrage
+meldet den ausgeführten Suchweg, die geprüften Entitäten und die Dauer.
+
+## MediaWiki-Wartungslisten
+
+`list-maintenance-pages` liest die vorhandenen Speziallisten über MediaWikis
+`querypage`. `namespaces: [10]` filtert auf Vorlagen. Auch bei einer leeren
+gefilterten Antwort den Cursor bis zum Ende verfolgen. Falls MediaWiki eine
+Liste aus dem Cache liefert, werden der verfügbare Zeitstempel und die
+Cache-Obergrenze mit ausgegeben. Deaktivierte und auf dem Wiki nicht
+verfügbare Listen erhalten einen eigenen Status.
+
+| Spezialliste | Parameter `report` |
+| --- | --- |
+| Defekte, doppelte Weiterleitungen | `BrokenRedirects`, `DoubleRedirects` |
+| Gewünschte Dateien, Kategorien, Seiten, Vorlagen | `Wantedfiles`, `Wantedcategories`, `Wantedpages`, `Wantedtemplates` |
+| Global gewünschte Dateien | `GloballyWantedFiles` |
+| Kurze Seiten, lange Artikel | `Shortpages`, `Longpages` |
+| Nicht beobachtete Seiten | `Unwatchedpages` |
+| Nicht kategorisierte Artikel, Dateien, Kategorien, Vorlagen | `Uncategorizedpages`, `Uncategorizedimages`, `Uncategorizedcategories`, `Uncategorizedtemplates` |
+| Sackgassenseiten, fehlende Interwikis | `Deadendpages`, `Withoutinterwiki` |
+| Länger unbearbeitete Seiten, Seiten mit wenigen Versionen | `Ancientpages`, `Fewestrevisions` |
+| Seiten ohne verbundenes Wikibase-Objekt | `UnconnectedPages` |
+| Verwaiste Dateien, Kategorien, Seiten, Vorlagen | `Unusedimages`, `Unusedcategories`, `Lonelypages`, `Unusedtemplates` |
+
+MediaWiki entscheidet anhand seiner Konfiguration, seiner Erweiterungen und
+der Rechte des verbundenen Kontos, welche Listen bereitstehen.
+`GloballyWantedFiles` und `UnconnectedPages` hängen vom jeweiligen Wiki ab.
+
+`list-page-usage` liefert Seiten mit registrierten Beziehungen zum
+angefragten Titel. `kind: "transclusions"` sucht Vorlageneinbindungen,
+`"links"` eingehende Links und `"files"` Dateiverwendungen. Der Titel einer
+Weiterleitung bleibt der Bezugspunkt der Abfrage. Vor einer Bearbeitung
+die tatsächliche Fundstelle mit `get-page` im Quelltext prüfen.
+
+Für doppelte Weiterleitungen zuerst `DoubleRedirects` lesen. Anschließend
+mit `check-redirects` die aktuelle Kette und mit `get-page` den Quelltext
+samt Revision prüfen. Nach Freigabe kann das vorhandene `update-page`
+die doppelte Weiterleitung direkt auf ihr geprüftes Endziel setzen.
+Zielabschnitte, Schleifen oder nicht auflösbare Ziele einzeln prüfen.
+
+| Weitere Spezialliste | Fehlende Abfrage bei einem entsprechenden Wartungsauftrag |
+| --- | --- |
+| Geschützte Seiten | `allpages` mit Schutzfiltern und `info` mit Schutzdetails |
+| Geschützte Seitennamen | `protectedtitles` |
+| Lint-Fehler | `linterrors` der Erweiterung Linter |
+
+Für diese drei Listen sind eigene API-Abfragen erforderlich. Die
+Weiterleitungsprüfung benötigt sie nicht.
 
 ## Einrichtung für den Paralleltest
 
@@ -21,12 +108,41 @@ von Model Context Protocol (Apache-2.0). Das Paket ist GPL-2.0-or-later.
 | `UAI_EXPECTED_ACTOR_ID` | Benutzer-ID des Assistentenkontos |
 
 Für den aktuellen Auftragsablauf die MediaWiki-Erweiterung UserAI
-0.2.1 verwenden.
+0.2.2-beta verwenden.
 
 Mit `auftrag` einen Entwurf mit den Auswahlregeln vorlegen. Nach dessen
-Freigabe recherchieren und unter derselben ID die konkreten Schreibvorgänge
-als `aenderungen` mit `werkzeug` und `argumente` vorlegen. Nach der
-Feldfreigabe die vorgelegten Argumente mit der `auftragsId` ausführen.
+Freigabe unter derselben ID recherchieren. `uai-save-progress` speichert
+Suchcursor und bestätigte Zwischenstände. `paket` ergänzt eine Arbeitsliste
+ab einem Offset. `uai-arbeitsstand` liefert wahlweise die Übersicht oder
+einen begrenzten Listenausschnitt. Der normale Auftragsstatus enthält
+die Zusammenfassung und Listengrößen.
+
+Für SWS-Änderungen genügt je Vorschlag die Entitäts-ID, die gelesene
+Ausgangsrevision und die Änderung an `descriptions` oder `felder`.
+Bei der Recherche liefert `get-page-by-id` mit `includeSource: true`
+den eigenen Wikitext, auch bei Weiterleitungen. `uai-call.swsFelder`
+beschränkt die ausgegebenen Feldwerte bei SWS-Leseaufrufen.
+
+Vorschläge paketweise lokal hinterlegen und mit
+`uai-sws-vorschlaege-pruefen` bis `fertig: true` vorbereiten.
+`auftrag.swsVorschlaege` nimmt danach den Listennamen für eine gemeinsame
+Schreibfreigabe an. Für kleine Aufträge kann das Vorschlagsarray direkt
+übergeben werden. Allgemeine Änderungen können wie bisher als
+`aenderungen` mit `werkzeug` und `argumente` zur Freigabe vorgelegt werden.
+
+Nach bestätigter Schreibfreigabe verarbeitet `uai-schreibpaket` die
+gespeicherten Einzeländerungen der Reihe nach. Nur die Auftrags-ID, optional
+Paketgröße und Zeitbudget übergeben. Ein bereits gestarteter Einzelvorgang
+kann über das Paketzeitbudget hinauslaufen. Nach einer Unterbrechung
+den Auftrag unter derselben ID laden und das nächste Paket aufrufen.
+Ein bereits begonnener SWS-Schreibvorgang wird anhand von Revision und
+Entitätsstand abgeglichen. Sammelvorgänge eines einzelnen Wiki-Werkzeugs
+werden über das jeweilige Werkzeug ausgelöst.
+
+Der Auftragsstand liegt beim MCP-Server. Wiki-Freigabe und Abschlussbericht
+haben eigene Prüf-IDs. Für die Fortsetzung wird die interne Auftrags-ID
+aus der UAI-Auftragsantwort verwendet.
+
 Die Warteabfrage für Aufträge unterstützt bis zu 300 Sekunden. Bei einem
 Stopp kann ein bereits ausgelöster Wiki-Aufruf noch zu Ende laufen.
 Nach einem expliziten Browser-Login als Assistent stehen beim App-Start
@@ -58,8 +174,24 @@ und Verlaufsergebnisse können seitenweise fortgesetzt werden.
 
 `uai-call` bleibt bereits vor der Freigabe sichtbar. Nach `uai-connect` kann die
 App darüber die verfügbaren Lesewerkzeuge entdecken und aufrufen, auch wenn sie
-ihre eigene Werkzeugliste während des Chats nicht aktualisiert. Der Sammelaufruf
-nimmt keine Schreiboperation an.
+ihre eigene Werkzeugliste während des Chats nicht aktualisiert. Reine
+Leseabfragen können nach der aktiven Verbindungsfreigabe direkt beginnen.
+Für Recherche innerhalb eines Änderungsauftrags gibt die App dessen
+`auftragsId` an `uai-call` weiter. Die Änderungsgrenzen gelten für bis zu
+500 betroffene Seiten und 1.000 Schreibvorgänge.
+
+`get-namespace-info` liefert die Namensräume und Aliasse des verbundenen Wikis.
+`list-pages` verwendet MediaWikis Seitenliste und kann für denselben Abschnitt
+über `facts` gewählte Merkmale lesen. `get-page-facts` liest dieselben Merkmale
+für Seiten-IDs oder Titel, etwa aus einer Kategorie- oder Volltextsuche.
+Kategoriezugehörigkeiten enthalten auch versteckte Kategorien. In Wikis
+mit SWS ist die Existenz veröffentlichter Entitäten als Merkmal verfügbar.
+
+Die optionale Bedingung `where` prüft mit `present` oder `absent`, ob ein
+Merkmal vorliegt. Mehrere Bedingungen gelten gemeinsam. `result: "count"`
+liefert nur Zahlen. Bei `list-pages` den Fortsetzungscursor bis `null` abrufen,
+auch bei einem Abschnitt ohne Treffer. Für das Gesamtergebnis die geprüften
+Seiten, Treffer und unbestätigten Fälle aus allen Abschnitten summieren.
 
 Für den internen Schreibtest stellt `UAI_ALLOW_PAGE_WRITES=1` die Werkzeuge
 `create-page` und `update-page` bereit. Dafür muss das OAuth-Token über die

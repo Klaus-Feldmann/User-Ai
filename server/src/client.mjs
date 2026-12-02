@@ -36,7 +36,13 @@ export function createUaiClient({ action, rest, download, allowWrites = false })
 		if (args.pageId !== undefined) return args.pageId;
 		const response = await coreAction({ action: 'query', titles: args.title });
 		const page = response.query?.pages?.[0];
-		if (!Number.isSafeInteger(page?.pageid) || page.pageid < 1) throw new Error('Wiki page not found');
+		if (page?.missing === true || page?.invalid === true) {
+			const code = page.invalid ? 'invalidtitle' : 'missingtitle';
+			throw Object.assign(new Error('Wiki page not found: ' + args.title), { code, status: 404 });
+		}
+		if (!Number.isSafeInteger(page?.pageid) || page.pageid < 1) {
+			throw new Error('MediaWiki did not return a valid page ID.');
+		}
 		return page.pageid;
 	}
 

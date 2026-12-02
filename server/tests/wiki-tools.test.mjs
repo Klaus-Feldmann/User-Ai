@@ -12,6 +12,59 @@ function fixture(reply, allowPageWrites = false) {
 	return { run: (name, args) => tools.find((tool) => tool.name === name).invoke(args), requests, tools };
 }
 
+test('follows numeric maintenance offsets even when namespace filtering empties a cached batch', async () => {
+	const { run, requests } = fixture(({ qppage, qpoffset }) => {
+		const rows = qpoffset ? [{ ns: 10, title: 'Vorlage:Weiterleitung' }] : [{ ns: 0, title: 'Weiterleitung' }];
+		return {
+			query: { querypage: { name: qppage, cached: true, cachedtimestamp: '2026-11-30T10:00:00Z', maxresults: 5000, results: rows } },
+			...(!qpoffset ? { continue: { continue: '-||', qpoffset: 1 } } : {}),
+		};
+	});
+	const args = { report: 'DoubleRedirects', namespaces: [10], limit: 1 };
+	const first = await run('list-maintenance-pages', args);
+	assert.deepEqual(first.results, []);
+	assert.equal(first.scanned, 1);
+	assert.equal(first.cached, true);
+	assert.equal(first.cachedAt, '2026-11-30T10:00:00Z');
+	assert.equal(first.cacheLimit, 5000);
+	const second = await run('list-maintenance-pages', { ...args, continueFrom: first.nextCursor });
+	assert.equal(requests[1].qpoffset, 1);
+	assert.equal(requests[1].qppage, 'DoubleRedirects');
+	assert.deepEqual(second.results, [{ ns: 10, title: 'Vorlage:Weiterleitung' }]);
+	assert.equal(second.nextCursor, null);
+});
+
+test('distinguishes a disabled maintenance report from a report with no results', async () => {
+	const { run } = fixture(({ qppage }) => ({
+		query: { querypage: { name: qppage, ...(qppage === 'GloballyWantedFiles' && { disabled: true }) } },
+	}));
+	assert.equal((await run('list-maintenance-pages', { report: 'GloballyWantedFiles' })).status, 'disabled');
+	assert.deepEqual((await run('list-maintenance-pages', { report: 'BrokenRedirects' })).results, []);
+});
+
+test('reads usage for the exact title and keeps each generator continuation', async () => {
+	for (const [kind, generator, prefix] of [
+		['transclusions', 'embeddedin', 'gei'], ['links', 'backlinks', 'gbl'], ['files', 'imageusage', 'giu'],
+	]) {
+		const { run, requests } = fixture(args => ({
+			query: { pages: [sample] },
+			...(!args[prefix + 'continue'] ? { continue: { continue: 'gap||', [prefix + 'continue']: '42|next' } } : {}),
+		}));
+		const title = kind === 'files' ? 'Datei:Beispiel.png' : 'Vorlage:alter Titel';
+		const args = { title, kind, namespaces: [0, 10] };
+		const first = await run('list-page-usage', args);
+		assert.deepEqual(first.pages, [{ pageId: 3, title: sample.title, url: sample.fullurl, namespace: 10 }]);
+		assert.equal(requests[0].generator, generator);
+		assert.equal(requests[0][prefix + 'title'], title);
+		assert.equal(requests[0][prefix + 'namespace'], '0|10');
+		assert.equal(requests[0].redirects, undefined);
+		assert.equal(requests[0][prefix + 'redirect'], undefined);
+		const second = await run('list-page-usage', { ...args, continueFrom: first.nextCursor });
+		assert.equal(requests[1][prefix + 'continue'], '42|next');
+		assert.equal(second.nextCursor, null);
+	}
+});
+
 test('reads template documentation and returns the canonical link and revision', async () => {
 	const { run, requests } = fixture((args) => ({ query: { pages: [
 		args.titles.endsWith('/Doku') ? sample : { title: 'Vorlage:Test', ns: 10 },
@@ -76,6 +129,30 @@ test('accepts earlier module cursors and rejects a cursor that changes the fixed
 	const forged = 'mw:' + Buffer.from(JSON.stringify({ gcmcontinue: 'page|00|1', continue: 'gcmcontinue||', action: 'edit' })).toString('base64url');
 	await assert.rejects(run('get-category-members', { category: 'Kategorie:Test', continueFrom: forged }), { status: 400 });
 	assert.equal(requests.length, 1);
+});
+
+test('returns plain search excerpts in relevance order with canonical URLs and pagination', async () => {
+	const next = { sroffset: 2, continue: '-||' };
+	const other = { ...sample, pageid: 4, title: 'Vorlage:Test', fullurl: 'https://test.wiki/wiki/Vorlage:Test' };
+	const { run, requests } = fixture(request => {
+		if (request.pageids) return { query: { pages: [other, sample] } };
+		if (request.sroffset) return { query: { search: [] } };
+		return { query: { search: [{ pageid: 3, snippet: 'Ein <span class="searchmatch">Hinweis</span>.' }, { pageid: 4 }] }, continue: next };
+	});
+	const args = { query: 'Hinweis', namespaces: [10], includeSnippet: true, limit: 2 };
+	const first = await run('search-page', args);
+	assert.deepEqual(first.matches, [
+		{ pageId: 3, title: sample.title, url: sample.fullurl, snippet: 'Ein Hinweis.' },
+		{ pageId: 4, title: other.title, url: other.fullurl },
+	]);
+	assert.equal(requests[0].srnamespace, '10');
+	assert.equal(requests[0].srprop, 'snippet');
+	assert.equal(requests[1].pageids, '3|4');
+	const second = await run('search-page', { ...args, continueFrom: first.nextCursor });
+	assert.equal(requests[2].sroffset, next.sroffset);
+	assert.equal(requests[2].continue, next.continue);
+	assert.deepEqual(second, { matches: [], nextCursor: null });
+	assert.equal(requests.length, 3);
 });
 
 test('requires a current revision and retains MediaWiki account and edit checks', async () => {

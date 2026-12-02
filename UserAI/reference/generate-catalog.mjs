@@ -41,7 +41,7 @@ const tools = [
 	['sws-list-schemas', true, [action('schemas', { parameters: { cursor: 'continueFrom' }, response: 'json-data' })]],
 	['sws-get-schema', true, [action('schema', { parameters: { name: 'name' }, response: 'json-data' })]],
 	['sws-query-entities', true, [action('query-entities', {
-		jsonParameter: 'entityquery', parameters: { schema: 'schema', filters: 'filters', fields: 'fields', limit: 'limit', cursor: 'continueFrom', descriptionContains: 'descriptionContains' },
+		jsonParameter: 'entityquery', parameters: { schema: 'schema', filters: 'filters', fields: 'fields', limit: 'limit', cursor: 'continueFrom', strategy: 'strategy', descriptionContains: 'descriptionContains' },
 		defaults: { filters: [], fields: [], limit: 10, cursor: '', descriptionContains: '' }, response: 'json-data',
 	})]],
 	['sws-get-query-capabilities', true, [action('backend-capabilities')]],
@@ -82,6 +82,14 @@ const out = {
 		let description = item.description;
 		if (name === 'get-skill-topic') description = 'Read the authenticated, wiki-managed User AI help topic.';
 		if (name === 'sws-get-query-capabilities') description = 'Read the SWS SPARQL and Cypher configuration, without running a graph query.';
+		if (name === 'sws-query-entities') {
+			description = 'Finds SWS entities by own descriptions and stored schema fields. Use strategy graph for verified text candidates from the native SPARQL projection. Missing graph candidates cannot establish absence or completeness. The default scan reads schema members and supports all existing filters. Follow nextCursor even when a batch is empty. The result reports the strategy used, entities inspected and elapsedMs.';
+			inputSchema.properties.strategy = { type: 'string', enum: ['scan', 'graph'], description: 'Default scan. Graph checks candidates from stored text fields or own entity descriptions against published entities. Its candidate-only coverage applies even when nextCursor is null.' };
+			inputSchema.properties.limit.description = 'Maximum entities inspected per call, including non-matches.';
+			inputSchema.properties.continueFrom.description = 'Opaque nextCursor from the previous call with the same schema, filters and strategy.';
+			inputSchema.properties.filters.items.properties.field.description = 'Exact field key or unambiguous localized field label from sws-get-schema.';
+			inputSchema.properties.fields.description = 'Field keys or unambiguous localized field labels to return. Returned statements use field keys.';
+		}
 		if (['sws-get-page-subjects', 'sws-create-subject', 'sws-set-main-subject'].includes(name)) {
 			inputSchema.oneOf = [{ required: ['title'] }, { required: ['pageId'] }];
 		}

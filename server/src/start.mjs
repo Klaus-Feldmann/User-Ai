@@ -86,6 +86,7 @@ async function main() {
 			allowPageWrites,
 			allowSwsWrites,
 			fileDirectory,
+			verifyConnection: () => session.isActive(),
 			reconnect: async (options) => {
 				try {
 					let result;

@@ -2,7 +2,15 @@
 
 User AI connects an AI assistant to a MediaWiki account. A supervisor can approve connections and proposed work and follow its progress in the wiki. The optional SemanticWikiSchema integration lets the assistant read and edit entity data using the connected account's permissions.
 
-User AI **0.2.1** includes version **0.2.1** of the MediaWiki extension and the local MCP server. See the [release notes](RELEASE-NOTES-0.2.1.md) for the updated order workflow.
+User AI **0.3.4-beta** includes the MediaWiki extension and the local MCP server. Both components use the same release version. Use matching versions, even when a release only changes the code of one component.
+
+## Search in 0.3.4-beta
+
+With SemanticWikiSchema (SWS) available, User AI can combine MediaWiki search with published entity data. It reads the relevant schema, uses its fields to assess each result, and checks a page's actual wiki categories to discover related pages. MediaWiki results can include a short excerpt. The same search process applies across schemas and namespaces.
+
+**Example:** Ask the assistant “Which templates can I use for notice boxes?” It can identify a general-purpose notice template, find related templates from wiki categories, and use the schema's short descriptions to distinguish templates that display a notice from templates that only format one. If the choice depends on where the notice will appear, the assistant can ask a follow-up question.
+
+When a native SWS SPARQL projection is available, `sws-query-entities` can use `strategy: "graph"` to find candidates in stored text fields and entity descriptions. It verifies candidates against the published entities. Use `strategy: "scan"` and follow the continuation cursor for requests that require a complete list or a confirmed absence of matches. The default scan supports existing field filters and checks up to 25 entities per call. Filters and field selection accept stable field keys and unambiguous localized field labels.
 
 ## Installation
 
@@ -16,7 +24,7 @@ Download the installer from [GitHub Releases](https://github.com/Klaus-Feldmann/
    ./install.command --target "$HOME/Applications/UserAI" --connector userai
    ```
 
-The installer supports `--previous` to import private configuration and order records from an earlier SAI installation. For an existing installation, replace the extension directory with the one in this release. Then run [server/update.sh](server/update.sh) with the existing local `server` directory as its argument and restart the app. Updating the extension from beta.4.18 or later does not require a database schema update.
+The installer supports `--previous` to import private configuration and order records from an earlier SAI installation. For an existing installation, replace the extension directory with the one in this release. Then run [server/update.sh](server/update.sh) with the existing local `server` directory as its argument and restart the app. Updating the extension from 0.1.0-beta.4.18 or later does not require a database schema update. See [the update guide](UPDATE.md) for a live search test.
 
 ## Connection approval lifetime
 

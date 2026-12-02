@@ -4,7 +4,22 @@ const text = { type: 'string', minLength: 1 };
 const id = { type: 'integer', minimum: 1 };
 const limit = { type: 'integer', minimum: 1, maximum: 50 };
 const cursor = { type: 'string', minLength: 1, maxLength: 4096 };
+const namespace = { type: 'integer', minimum: 0 };
+const redirects = { type: 'string', enum: ['all', 'redirects', 'nonredirects'] };
+const pageBatchSize = limit.maximum;
 const namespaces = { type: 'array', minItems: 1, maxItems: 30, items: { type: 'integer', minimum: 0 } };
+const maintenanceReports = [
+	'BrokenRedirects', 'DoubleRedirects', 'Wantedfiles', 'Wantedcategories', 'Wantedpages', 'Wantedtemplates',
+	'GloballyWantedFiles', 'Shortpages', 'Longpages', 'Unwatchedpages', 'Uncategorizedpages',
+	'Uncategorizedimages', 'Uncategorizedcategories', 'Uncategorizedtemplates', 'Deadendpages',
+	'Withoutinterwiki', 'Ancientpages', 'Fewestrevisions', 'UnconnectedPages',
+	'Unusedimages', 'Unusedcategories', 'Lonelypages', 'Unusedtemplates',
+];
+const usageModules = {
+	transclusions: ['embeddedin', 'gei'],
+	links: ['backlinks', 'gbl'],
+	files: ['imageusage', 'giu'],
+};
 
 function tool(name, description, properties, required, invoke, { write = false, ...constraints } = {}) {
 	return {
@@ -27,7 +42,7 @@ function validContinuation(block, parameter) {
 		return false;
 	}
 	const value = block[parameter];
-	if (parameter === 'gsroffset') {
+	if (['gsroffset', 'sroffset', 'qpoffset'].includes(parameter)) {
 		return typeof value === 'number' ? Number.isSafeInteger(value) && value >= 0 :
 			typeof value === 'string' && /^\d+$/.test(value);
 	}
@@ -78,11 +93,123 @@ function pageView(page) {
 
 const revFields = 'ids|timestamp|user|comment|contentmodel|content';
 
-export function wikiTools(action, { allowPageWrites = false, actorId, fileDirectory, fetchFile } = {}) {
-	async function readPage({ title, pageId, metadataOnly = false }) {
+export function wikiTools(action, { allowPageWrites = false, actorId, fileDirectory, fetchFile, checkPageEntities } = {}) {
+	const availableFacts = ['categories', ...(checkPageEntities ? ['swsEntityPresence'] : [])];
+	const factSelection = {
+		type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: availableFacts },
+	};
+
+	const resultOptions = {
+		where: {
+			type: 'array', minItems: 1, maxItems: availableFacts.length * 2,
+			items: {
+				type: 'object', required: ['fact', 'is'], additionalProperties: false,
+				properties: { fact: factSelection.items, is: { type: 'string', enum: ['present', 'absent'] } },
+			},
+		},
+		result: { type: 'string', enum: ['pages', 'count'] },
+	};
+
+	function requestedFacts(facts = [], where = []) {
+		return [...new Set([...facts, ...where.map(({ fact }) => fact)])];
+	}
+
+	function pageResult(pages, { where = [], result }) {
+		if (!where.length && result !== 'count') return { pages };
+		const matches = [];
+		const unverified = [];
+		for (const page of pages) {
+			const states = where.map(({ fact, is }) => {
+				const value = page.facts?.[fact];
+				if (value == null) return null;
+				const present = Array.isArray(value) ? value.length > 0 : value;
+				return present === (is === 'present');
+			});
+			if (states.includes(false)) continue;
+			if (states.includes(null)) unverified.push(page);
+			else matches.push(page);
+		}
+		return {
+			scanned: pages.length, matchCount: matches.length, unverifiedCount: unverified.length,
+			...(result === 'count' ? {} : { pages: matches, unverified }),
+		};
+	}
+
+	async function pageCategories(pageIds) {
+		const categories = new Map();
+		let next;
+		do {
+			const response = await action({
+				action: 'query', pageids: pageIds.join('|'), prop: 'categories', clprop: 'hidden', cllimit: 500,
+				...continuationArgs(next, 'clcontinue'),
+			});
+			for (const page of response.query?.pages ?? []) {
+				if (page.missing || page.invalid) continue;
+				const current = categories.get(page.pageid) ?? [];
+				for (const { title, hidden } of page.categories ?? []) current.push({ title, hidden: hidden === true });
+				categories.set(page.pageid, current);
+			}
+			const previous = next;
+			next = nextCursor(response, 'clcontinue');
+			if (next && next === previous) throw wikiError('MediaWiki returned the same category cursor.', 502);
+		} while (next);
+		return categories;
+	}
+
+	async function getPageFacts({ pageIds, titles, facts }) {
+		const response = await action({
+			action: 'query', prop: 'info', inprop: 'url', intestactions: 'read', intestactionsdetail: 'boolean',
+			...(pageIds ? { pageids: pageIds.join('|') } : { titles: titles.join('|') }),
+		});
+		const records = response.query?.pages;
+		if (!Array.isArray(records)) throw wikiError('MediaWiki did not return page information.', 502);
+		const idsToRead = records.filter(page => !page.missing && !page.invalid && page.actions?.read === true)
+			.map(page => page.pageid);
+		const readable = new Set(idsToRead);
+		const categories = facts.includes('categories') && readable.size ? await pageCategories(idsToRead) : new Map();
+		const entities = facts.includes('swsEntityPresence') && readable.size ? await checkPageEntities(idsToRead) : {};
+		const pages = records.map(page => {
+			const values = {};
+			if (facts.includes('categories'))
+				values.categories = readable.has(page.pageid) ? categories.get(page.pageid) ?? null : null;
+			if (facts.includes('swsEntityPresence')) {
+				const state = readable.has(page.pageid) ? entities?.[page.pageid] : 'unverified';
+				if (!['with-entities', 'without-entities', 'unverified'].includes(state))
+					throw wikiError('The wiki did not return an entity status for every readable page.', 502);
+				values.swsEntityPresence = state === 'unverified' ? null : state === 'with-entities';
+			}
+			return { ...pageView(page), facts: values };
+		});
+		if (pageIds) {
+			const found = new Set(pages.map(page => page.pageId));
+			for (const pageId of pageIds) {
+				if (!found.has(pageId)) pages.push({ pageId, facts: Object.fromEntries(facts.map(fact => [fact, null])) });
+			}
+		}
+		return { pages };
+	}
+
+	async function listPages({ namespace, redirects = 'all', limit = pageBatchSize, continueFrom, facts, where, result }) {
+		const response = await action({
+			action: 'query', generator: 'allpages', gapnamespace: namespace, gapfilterredir: redirects,
+			gaplimit: limit, prop: 'info', inprop: 'url', ...continuationArgs(continueFrom, 'gapcontinue'),
+		});
+		const next = nextCursor(response, 'gapcontinue');
+		if (next && next === continueFrom) throw wikiError('MediaWiki returned the same namespace cursor.', 502);
+		let pages = (response.query?.pages ?? []).map(page => ({ ...pageView(page), redirect: page.redirect === true }));
+		const selection = requestedFacts(facts, where);
+		if (selection.length && pages.length) {
+			const details = await getPageFacts({ pageIds: pages.map(page => page.pageId), facts: selection });
+			const factsById = new Map(details.pages.map(page => [page.pageId, page.facts]));
+			pages = pages.map(page => ({ ...page, facts: factsById.get(page.pageId) }));
+		}
+		return { ...pageResult(pages, { where, result }), nextCursor: next };
+	}
+
+	async function readPage({ title, pageId, metadataOnly = false, followRedirects = true }) {
 		const response = await action({
 			action: 'query', ...(pageId === undefined ? { titles: title } : { pageids: pageId }),
-			prop: 'info|revisions', inprop: 'url', ...(metadataOnly ? {} : { redirects: 1 }),
+			prop: 'info|revisions', inprop: 'url', ...(metadataOnly || !followRedirects ? {} : { redirects: 1 }),
 			rvprop: metadataOnly ? 'ids|timestamp' : revFields, rvslots: 'main',
 		});
 		const page = pageFrom(response);
@@ -93,8 +220,9 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 		tool('get-page', 'Read a wiki page by title, including the current revision and canonical URL. Set metadataOnly to omit wikitext.', {
 			title: text, metadataOnly: { type: 'boolean' },
 		}, ['title'], (args) => readPage(args)),
-		tool('get-page-by-id', 'Read the canonical title and revision metadata for a page ID.', { pageId: id }, ['pageId'],
-			(args) => readPage({ ...args, metadataOnly: true })),
+		tool('get-page-by-id', 'Read title and revision metadata for a page ID. Set includeSource to also read its own wikitext without following redirects.',
+			{ pageId: id, includeSource: { type: 'boolean' } }, ['pageId'],
+			({ pageId, includeSource = false }) => readPage({ pageId, metadataOnly: !includeSource, followRedirects: false })),
 		tool('get-template-documentation', 'Read the /Doku subpage of a template unless a different documentation title is provided.', {
 			template: text, documentationTitle: text,
 		}, ['template'], async ({ template, documentationTitle }) => {
@@ -104,9 +232,49 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 			const title = candidate?.ns === 10 ? candidate.title : 'Template:' + template;
 			return readPage({ title: title.endsWith('/Doku') ? title : title + '/Doku' });
 		}),
-		tool('search-page', 'Search wiki text or page titles. Pass nextCursor unchanged as continueFrom for further hits.', {
-			query: text, limit, continueFrom: cursor, namespaces,
-		}, ['query'], async ({ query, limit = 10, continueFrom, namespaces }) => {
+		tool('get-namespace-info', 'Discover actual namespace IDs, local names and aliases in the connected wiki.', {}, [], async () => {
+			const { query } = await action({ action: 'query', meta: 'siteinfo', siprop: 'namespaces|namespacealiases' });
+			return { namespaces: Object.values(query.namespaces ?? {}), aliases: query.namespacealiases ?? [] };
+		}),
+		tool('list-pages', 'Enumerate the connected wiki page table for a numeric namespace, including redirects and subpages by default. Optionally read facts and combine present/absent conditions with AND. Use result=count for counts only. Counts apply to this batch. Follow nextCursor as continueFrom with the same inputs until nextCursor is null, even for zero matches. Report unverified counts separately.', {
+			namespace, redirects, limit, continueFrom: cursor, facts: factSelection, ...resultOptions,
+		}, ['namespace'], listPages),
+		tool('get-page-facts', 'Read selected facts for a batch of pages from any source. categories lists direct memberships including hidden categories. swsEntityPresence, when offered, is true if a page has any published SWS entity across schemas. null means unverified; an empty list or false means verified absence. Optionally filter by presence or absence of the requested facts and return counts.', {
+			pageIds: { type: 'array', minItems: 1, maxItems: pageBatchSize, uniqueItems: true, items: id },
+			titles: { type: 'array', minItems: 1, maxItems: pageBatchSize, uniqueItems: true, items: { ...text, pattern: '^[^|]+$' } },
+			facts: factSelection, ...resultOptions,
+		}, [], async ({ facts, where, result, ...source }) => {
+			const { pages } = await getPageFacts({ ...source, facts: requestedFacts(facts, where) });
+			return pageResult(pages, { where, result });
+		}, {
+			oneOf: [{ required: ['pageIds'] }, { required: ['titles'] }],
+			anyOf: [{ required: ['facts'] }, { required: ['where'] }],
+		}),
+		tool('search-page', 'Search wiki text or page titles. Set includeSnippet for short text excerpts. Pass nextCursor unchanged as continueFrom with the same search settings for further hits.', {
+			query: text, limit, continueFrom: cursor, namespaces, includeSnippet: { type: 'boolean' },
+		}, ['query'], async ({ query, limit = 10, continueFrom, namespaces, includeSnippet }) => {
+			if (includeSnippet) {
+				const response = await action({
+					action: 'query', list: 'search', srsearch: query, srlimit: limit, srprop: 'snippet',
+					...continuationArgs(continueFrom, 'sroffset'),
+					...(namespaces ? { srnamespace: namespaces.join('|') } : {}),
+				});
+				const hits = response.query?.search ?? [];
+				const matches = [];
+				if (hits.length > 0) {
+					const info = await action({
+						action: 'query', pageids: hits.map(hit => hit.pageid).join('|'), prop: 'info', inprop: 'url',
+					});
+					const pages = new Map((info.query?.pages ?? []).map(page => [page.pageid, page]));
+					for (const hit of hits) {
+						const page = pages.get(hit.pageid);
+						if (!page || page.missing || page.invalid) continue;
+						const snippet = hit.snippet?.replace(/<[^>]*>/gu, '').trim();
+						matches.push({ ...pageView(page), ...(snippet ? { snippet } : {}) });
+					}
+				}
+				return { matches, nextCursor: nextCursor(response, 'sroffset') };
+			}
 			const response = await action({
 				action: 'query', generator: 'search', gsrsearch: query, gsrlimit: limit,
 				prop: 'info', inprop: 'url',
@@ -195,6 +363,47 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 				},
 				incoming: (incoming.query?.pages ?? []).map(pageView),
 				nextCursor: nextCursor(incoming, 'gblcontinue'),
+			};
+		}),
+		tool('list-maintenance-pages', 'Read a MediaWiki maintenance report by its canonical name. Reports may be disabled or cached and size-limited. Verify candidates before editing. Namespace filtering applies to the current batch. Follow nextCursor even when a batch has no matches.', {
+			report: { type: 'string', enum: maintenanceReports }, namespaces, limit, continueFrom: cursor,
+		}, ['report'], async ({ report, namespaces, limit = 20, continueFrom }) => {
+			const continuation = continuationArgs(continueFrom, 'qpoffset');
+			let response;
+			try {
+				response = await action({ action: 'query', list: 'querypage', qppage: report, qplimit: limit, ...continuation });
+			} catch (error) {
+				if (['badvalue', 'unknown_querypage', 'unrecognizedvalues'].includes(error?.code))
+					return { report, status: 'unavailable', nextCursor: null };
+				throw error;
+			}
+			const result = response.query?.querypage;
+			if (result?.name !== report || (result.results !== undefined && !Array.isArray(result.results)))
+				throw wikiError('The wiki did not return the requested maintenance report.', 502);
+			if (result.disabled === true || result.disabled === '') return { report, status: 'disabled', nextCursor: null };
+			const rows = result.results ?? [];
+			return {
+				report, status: 'ok', cached: result.cached === true || result.cached === '',
+				cachedAt: result.cachedtimestamp ?? null, cacheLimit: result.maxresults ?? null,
+				scanned: rows.length, results: namespaces ? rows.filter(row => namespaces.includes(row.ns)) : rows,
+				nextCursor: nextCursor(response, 'qpoffset'),
+			};
+		}),
+		tool('list-page-usage', 'List pages with recorded transclusions, incoming links or file uses for the specified title. Pass the full page title. The lookup uses this title without following redirect targets. Check current wikitext if a literal reference must be verified. Follow nextCursor to the end.', {
+			title: { ...text, pattern: '^[^|]+$' }, kind: { type: 'string', enum: Object.keys(usageModules) },
+			namespaces, limit, continueFrom: cursor,
+		}, ['title', 'kind'], async ({ title, kind, namespaces, limit = 20, continueFrom }) => {
+			const [generator, prefix] = usageModules[kind];
+			const parameter = prefix + 'continue';
+			const response = await action({
+				action: 'query', generator, [prefix + 'title']: title, [prefix + 'limit']: limit,
+				prop: 'info', inprop: 'url',
+				...(namespaces ? { [prefix + 'namespace']: namespaces.join('|') } : {}),
+				...continuationArgs(continueFrom, parameter),
+			});
+			return {
+				title, kind, pages: (response.query?.pages ?? []).map(page => ({ ...pageView(page), namespace: page.ns })),
+				nextCursor: nextCursor(response, parameter),
 			};
 		}),
 		tool('get-file', 'Read wiki file metadata, the description page link and the direct file URL. Supply the filename without a namespace prefix.', {

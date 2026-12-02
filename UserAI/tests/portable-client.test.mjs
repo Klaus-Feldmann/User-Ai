@@ -53,6 +53,8 @@ test('serializes entity description, field filters and cursor for the UAI Action
 	assert.deepEqual(JSON.parse(actions[0].entityquery), {
 		filters: [], fields: [], limit: 10, cursor: 'cursor', descriptionContains: 'Efeuzitat', schema: 'S11',
 	});
+	await client.invoke(catalog, 'sws-query-entities', { schema: 'S1', descriptionContains: 'Forscher', strategy: 'graph' });
+	assert.equal(JSON.parse(actions[1].entityquery).strategy, 'graph');
 });
 
 test('selects create-main and forwards only REST body arguments', async () => {

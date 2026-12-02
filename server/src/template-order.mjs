@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { mkdir, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readlink, rename, symlink, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { localPageReason, PageIssue } from './page-issues.mjs';
@@ -69,25 +69,13 @@ export function validateReplacement(record, args, page, current) {
 
 export async function withAccountWork(directory, action) {
 	await mkdir(directory, { recursive: true, mode: 0o700 });
-	const lock = join(directory, '.work.lock');
-	try { await mkdir(lock, { mode: 0o700 }); }
-	catch (error) {
-		if (error.code === 'EEXIST') throw new Error('Ein UAI-Arbeitsaufruf läuft bereits.');
-		throw error;
-	}
-	try { return await action(); }
-	finally { await rmdir(lock); }
+	return withProcessLock(join(directory, '.work.lock'), 'Ein UAI-Arbeitsaufruf läuft bereits.', action);
 }
 
 export async function withOrder(directory, id, action) {
 	if (!new RegExp(idPattern).test(id)) throw new Error('Ungültige Auftrags-ID.');
 	const path = join(directory, id + '.json');
-	const lock = path + '.lock';
-	try { await mkdir(lock, { mode: 0o700 }); } catch (e) {
-		if (e.code === 'EEXIST') throw new Error('Auftrag ist gesperrt. Laufenden Vorgang prüfen.');
-		throw e;
-	}
-	try {
+	return withProcessLock(path + '.lock', 'Auftrag ist gesperrt. Laufenden Vorgang prüfen.', async () => {
 		const record = JSON.parse(await readFile(path, 'utf8'));
 		const save = async () => {
 			const temp = path + '.' + randomUUID();
@@ -95,5 +83,45 @@ export async function withOrder(directory, id, action) {
 			await rename(temp, path);
 		};
 		return await action(record, save);
-	} finally { await rmdir(lock); }
+	});
+}
+
+async function withProcessLock(path, busy, action) {
+	const owner = process.pid + '-' + randomUUID();
+	for (;;) {
+		try {
+			await symlink(owner, path);
+			break;
+		} catch (error) {
+			if (error.code !== 'EEXIST') throw error;
+		}
+		const previous = await lockOwner(path);
+		if (!previous) continue;
+		const pid = previous.match(/^([1-9]\d*)-[0-9a-f-]{36}$/)?.[1];
+		if (!pid || processExists(Number(pid))) throw new Error(busy);
+		// Serialize removal of this exact abandoned lock, even if another process starts between reads.
+		await withProcessLock(path + '.reclaim-' + previous, busy, async () => {
+			if (await lockOwner(path) === previous) await unlink(path);
+		});
+	}
+	try { return await action(); }
+	finally { await unlink(path); }
+}
+
+async function lockOwner(path) {
+	try { return await readlink(path); }
+	catch (error) {
+		if (error.code === 'ENOENT') return null;
+		if (error.code === 'EINVAL') return 'legacy-lock';
+		throw error;
+	}
+}
+
+function processExists(pid) {
+	try { process.kill(pid, 0); return true; }
+	catch (error) {
+		if (error.code === 'ESRCH') return false;
+		if (error.code === 'EPERM') return true;
+		throw error;
+	}
 }

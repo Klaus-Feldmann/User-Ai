@@ -3,7 +3,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import swsWrites from '../src/sws-write-definitions.json' with { type: 'json' };
@@ -54,6 +54,9 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	async function tools() {
 		return (await rpc('tools/list')).result.tools.map(({ name }) => name).sort();
 	}
+	const initialTools = ['auftrag', 'create-page', 'delete-pages', 'move-pages', 'uai-arbeitsstand', 'uai-call',
+		'uai-connect', 'uai-save-progress', 'uai-schreibpaket', 'uai-sws-vorschlaege-pruefen',
+		'undelete-pages', 'update-page', ...swsWrites.map(({ name }) => name)].sort();
 	async function call(name, args = {}) {
 		return (await rpc('tools/call', { name, arguments: args })).result;
 	}
@@ -69,7 +72,7 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 
 	await rpc('initialize', { protocolVersion: '2025-11-25', capabilities: { elicitation: { form: {} } }, clientInfo: { name: 'test', version: '1' } });
 	send({ method: 'notifications/initialized' });
-	assert.deepEqual(await tools(), ['auftrag', 'create-page', 'delete-pages', 'move-pages', 'uai-call', 'uai-connect', 'uai-save-progress', 'undelete-pages', 'update-page', ...swsWrites.map(({ name }) => name)].sort());
+	assert.deepEqual(await tools(), initialTools);
 	const write = { title: 'Test', source: 'Testinhalt', comment: 'Test' };
 	assert.ok((await call('create-page', write)).isError);
 	assert.ok((await call('delete-pages', { titles: ['Test'], reason: 'Test' })).isError);
@@ -84,7 +87,7 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	assert.equal(Object.hasOwn(waiting.structuredContent, 'proof'), false);
 	assert.ok(events.some(({ browserOpened }) => browserOpened));
 	assert.equal((await call('uai-connect')).structuredContent.status, 'pending');
-	assert.deepEqual(await tools(), ['auftrag', 'create-page', 'delete-pages', 'move-pages', 'uai-call', 'uai-connect', 'uai-save-progress', 'undelete-pages', 'update-page', ...swsWrites.map(({ name }) => name)].sort());
+	assert.deepEqual(await tools(), initialTools);
 	assert.ok(events.filter(({ operation }) => operation).every(({ operation }) => operation.startsWith('connection-')));
 	const waitingForDecision = call('uai-connect', { waitSeconds: 5 });
 	await new Promise((resolve) => setTimeout(resolve, 75));
@@ -92,10 +95,19 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	const approved = (await waitingForDecision).structuredContent;
 	assert.equal(approved.connected, true);
 	assert.equal(approved.approval, 'new');
-	assert.equal(approved.serverVersion, '0.2.1');
+	assert.equal(approved.swsSearchAvailable, true);
+	assert.match(approved.searchPolicy, /zum Thema der Frage passende Schema/);
+	assert.match(approved.searchPolicy, /Nutze SWS und die MediaWiki-Standardsuche gemeinsam/);
+	assert.match(approved.searchPolicy, /Informationsträger bestimmen/);
+	assert.match(approved.searchPolicy, /tatsächlichen Wiki-Kategorien/);
+	assert.match(approved.searchPolicy, /verwende strategy graph, sofern das Werkzeug sie anbietet/);
+	assert.match(approved.searchPolicy, /Vollständigkeit.*Schema-Durchlauf/);
+	assert.equal(approved.serverVersion, '0.3.4-beta');
 	assert.match(approved.serverInstance, /^[0-9a-f-]{36}$/);
 	assert.equal(waiting.structuredContent.serverInstance, approved.serverInstance);
-	assert.equal((await call('uai-connect')).structuredContent.approval, 'reused');
+	const reused = (await call('uai-connect')).structuredContent;
+	assert.equal(reused.approval, 'reused');
+	assert.equal(reused.swsSearchAvailable, true);
 	const countRequests = () => events.filter(e => e.operation === 'connection-request').length;
 	const previous = countRequests();
 	assert.equal((await call('uai-connect', { fresh: true })).structuredContent.status, 'pending');
@@ -105,8 +117,81 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	await phase('active');
 	assert.equal((await call('uai-connect', { waitSeconds: 5 })).structuredContent.approval, 'new');
 	assert.ok((await tools()).includes('sws-sparql-query'));
-	assert.ok((await call('get-agent-context')).isError);
-	assert.ok((await call('uai-call', { tool: 'get-agent-context' })).isError);
+	const intro = 'Gib vor der ersten Wiki-Abfrage zu einer neuen Suchfrage in der ersten Fortschrittsmeldung kurz in eigenen Worten wieder, wie du die Frage verstanden hast.';
+	const directTools = (await rpc('tools/list')).result.tools;
+	const listedTools = (await call('uai-call')).structuredContent.tools;
+	assert.ok(directTools.find(tool => tool.name === 'uai-call').description.startsWith(intro));
+	for (const available of [directTools, listedTools]) {
+		for (const name of ['search-page', 'get-category-members', 'sws-sparql-query', 'sws-query-entities']) {
+			assert.ok(available.find(tool => tool.name === name).description.startsWith(intro), name);
+			assert.ok(available.find(tool => tool.name === name).description.includes(approved.searchPolicy), name);
+		}
+		assert.ok(!available.find(tool => tool.name === 'get-page-by-id').description.includes(intro));
+	}
+	const schemas = await call('uai-call', { tool: 'sws-list-schemas' });
+	const candidateSchema = schemas.structuredContent.data.schemas[0];
+	assert.equal(candidateSchema.label, 'Wiki-Bausteine');
+	const entities = await call('uai-call', { tool: 'sws-query-entities', arguments: { schema: candidateSchema.id } });
+	assert.equal(entities.structuredContent.data.matches[0].pageTitle, 'Portal:Religion/Kardinäle');
+	const reports = await call('uai-call', { tool: 'list-maintenance-pages', arguments: { report: 'DoubleRedirects' } });
+	assert.equal(reports.structuredContent?.data?.results?.[0]?.title, 'Vorlage:Alter Name', JSON.stringify(reports));
+	const uses = await call('uai-call', { tool: 'list-page-usage', arguments: { title: 'Vorlage:Alter Name', kind: 'transclusions' } });
+	assert.equal(uses.structuredContent?.data?.pages?.[0]?.pageId, 42, JSON.stringify(uses));
+	assert.equal((await call('get-agent-context')).structuredContent.data.actorId, 7);
+	assert.equal((await call('uai-call', { tool: 'get-agent-context' })).structuredContent.data.actorId, 7);
+	const namespaces = await call('get-namespace-info');
+	assert.deepEqual(namespaces.structuredContent.data.namespaces, [{ id: 10, name: 'Vorlage' }]);
+	const firstPages = await call('list-pages', { namespace: 10 });
+	assert.equal(firstPages.structuredContent.data.pages.length, 50);
+	assert.ok(firstPages.structuredContent.data.nextCursor);
+	const researchStart = events.length;
+	let cursor, checked = 0, withEntities = 0;
+	const unverified = [], noEntities = [], noCategories = [];
+	do {
+		const result = await call('uai-call', {
+			tool: 'list-pages',
+			arguments: { namespace: 10, facts: ['categories', 'swsEntityPresence'], ...(cursor ? { continueFrom: cursor } : {}) },
+		});
+		assert.equal(result.isError, undefined, JSON.stringify(result));
+		const batch = result.structuredContent.data;
+		for (const { pageId, facts, redirect, title } of batch.pages) {
+			checked++;
+			if (facts.swsEntityPresence === false) noEntities.push({ pageId, title, redirect });
+			if (facts.swsEntityPresence === true) withEntities++;
+			if (facts.categories?.length === 0) noCategories.push(pageId);
+			if (facts.categories === null || facts.swsEntityPresence === null) unverified.push(pageId);
+		}
+		cursor = batch.nextCursor;
+	} while (cursor);
+	assert.equal(checked, 4007);
+	assert.equal(withEntities, 4003);
+	assert.deepEqual(unverified, [14004]);
+	assert.deepEqual(noCategories, [10000]);
+	assert.deepEqual(noEntities, [
+		{ pageId: 10000, title: 'Vorlage:Test-0', redirect: false },
+		{ pageId: 14005, title: 'Vorlage:Test-4005', redirect: true },
+		{ pageId: 14006, title: 'Vorlage:Test-4006/Doku', redirect: false },
+	]);
+	const scanEvents = events.slice(researchStart);
+	assert.equal(scanEvents.filter(({ operation }) => operation === 'page-entity-presence').length, 81);
+	assert.ok(scanEvents.every(({ operation }) => [null, 'connection-claim', 'page-entity-presence'].includes(operation)));
+	const titledFacts = await call('get-page-facts', { titles: ['Vorlage:Test-4005', 'Vorlage:Test-4006/Doku'], facts: ['categories'] });
+	assert.deepEqual(titledFacts.structuredContent.data.pages[1].facts.categories, [
+		{ title: 'Kategorie:Test', hidden: true },
+		{ title: 'Kategorie:Weitere', hidden: false },
+	]);
+	const filtered = await call('list-pages', {
+		namespace: 10, where: [{ fact: 'categories', is: 'absent' }, { fact: 'swsEntityPresence', is: 'absent' }],
+		result: 'count',
+	});
+	const { nextCursor: filteredCursor, ...counts } = filtered.structuredContent.data;
+	assert.ok(filteredCursor);
+	assert.deepEqual(counts, { scanned: 50, matchCount: 1, unverifiedCount: 0 });
+	const uncertain = await call('get-page-facts', {
+		pageIds: [14004, 14005], where: [{ fact: 'swsEntityPresence', is: 'absent' }],
+	});
+	assert.equal(uncertain.structuredContent.data.matchCount, 1);
+	assert.equal(uncertain.structuredContent.data.unverified[0].pageId, 14004);
 	assert.ok((await call('create-page', write)).isError);
 	let currentOrder;
 	for (const [choice, status] of [['Stoppen', 'gestoppt'], ['Freigeben', 'freigegeben']]) {
@@ -132,7 +217,8 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	await phase('closed');
 	const blockedRest = await call('uai-call', { tool: 'sws-sparql-query', arguments: { query: 'ASK WHERE {}' } });
 	const blockedAction = await call('uai-call', { tool: 'get-agent-context' });
-	for (const result of [blockedRest, blockedAction]) {
+	const blockedList = await call('list-pages', { namespace: 10 });
+	for (const result of [blockedRest, blockedAction, blockedList]) {
 		assert.ok(result.isError);
 		assert.match(result.content[0].text, /widerrufen oder ist abgelaufen.*uai-connect/);
 	}
@@ -143,7 +229,7 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	const retry = await call('uai-connect');
 	assert.equal(events.filter(e => e.operation === 'connection-request').length, requestsBefore + 1);
 	assert.equal(retry.structuredContent.status, 'pending');
-	assert.deepEqual(await tools(), ['auftrag', 'create-page', 'delete-pages', 'move-pages', 'uai-call', 'uai-connect', 'uai-save-progress', 'undelete-pages', 'update-page', ...swsWrites.map(({ name }) => name)].sort());
+	assert.deepEqual(await tools(), initialTools);
 	await phase('active');
 	assert.equal((await call('uai-connect', { waitSeconds: 5 })).structuredContent.connected, true);
 	decision = 'Freigeben';
@@ -179,10 +265,23 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	} });
 	assert.equal(wikiDraft.structuredContent.status, 'ausstehend');
 	assert.match(wikiDraft.content[0].text, /\[Auftrag prüfen\]\(https:\/\/test\.wiki\/wiki\/Special:UserAIOrderReview\//);
-	assert.ok((await call('uai-call', { tool: 'get-agent-context' })).isError);
+	assert.equal((await call('uai-call', { tool: 'get-agent-context' })).structuredContent.data.actorId, 7);
+	assert.ok((await call('uai-call', { tool: 'get-agent-context', auftragsId: wikiDraft.structuredContent.id })).isError);
 	await phase('approve-order');
 	const wikiApproved = await call('auftrag', { id: wikiDraft.structuredContent.id, waitSeconds: 5 });
 	assert.equal(wikiApproved.structuredContent.status, 'freigegeben');
+	const detail = arguments_ => call('uai-call', { tool: 'sws-get-page-subjects',
+		auftragsId: wikiDraft.structuredContent.id, ...arguments_ });
+	const missingParent = await detail({ arguments: { title: 'Vorlage:Fehlende Hauptvorlage' } });
+	assert.deepEqual(missingParent.structuredContent, { seitenlesefehler: {
+		titel: 'Vorlage:Fehlende Hauptvorlage', schritt: 'sws-get-page-subjects', grund: 'Seite nicht gefunden.', code: 'missingtitle',
+	} });
+	const fallback = await detail({ arguments: { pageId: 14005 }, fallbackToEntityPresence: true });
+	assert.ok(!fallback.isError);
+	assert.deepEqual(fallback.structuredContent.fallback, { tool: 'get-page-facts', swsEntityPresence: false });
+	assert.match(fallback.structuredContent.seitenlesefehler.grund, /fixture-detail-error/);
+	assert.equal((await detail({ arguments: { title: 'Vorlage:Beispiel' } })).structuredContent.data.mainSubjectId, 'E1');
+	assert.equal((await call('auftrag', { id: wikiDraft.structuredContent.id })).structuredContent.seitenabbrueche, undefined);
 	const categoryUpdate = { ...update, auftragsId: wikiDraft.structuredContent.id, descriptions: {},
 		statements: { ...update.statements, FK4: { propertyType: 'page', value: ['Kategorie:Testkategorie2', 'Kategorie:Testkategorie3'] } } };
 	assert.ok((await call('sws-update-subject', { ...categoryUpdate, statements: {
@@ -193,14 +292,16 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	const conflict = await call('sws-update-subject', { ...categoryUpdate, baseRevisionId: 44 });
 	assert.equal(conflict.structuredContent?.seitenabbruch?.titel, 'Vorlage:Beispiel', JSON.stringify(conflict));
 	assert.match((await call('sws-update-subject', categoryUpdate)).content[0].text, /bereits abgebrochen/);
-	const missing = await call('uai-call', { tool: 'required-missing-tool', required: true });
+	const missing = await call('uai-call', { tool: 'required-missing-tool', required: true,
+		auftragsId: wikiDraft.structuredContent.id });
 	assert.ok(missing.isError);
 	assert.equal(missing.structuredContent.taskStopped, true);
 	assert.equal(missing.structuredContent.tool, 'required-missing-tool');
 	const beforeBlockedWrite = events.length;
 	assert.deepEqual((await call('create-page', write)).structuredContent, missing.structuredContent);
-	assert.deepEqual((await call('uai-connect')).structuredContent, missing.structuredContent);
 	assert.equal(events.length, beforeBlockedWrite);
+	assert.equal((await call('uai-connect')).structuredContent.connected, true);
+	assert.equal((await call('uai-call', { tool: 'get-agent-context' })).structuredContent.data.actorId, 7);
 
 	assert.ok((await tools()).includes('uai-save-progress'));
 	const progress = { task: 'Vorlagenbereinigung', status: 'paused', summary: 'Eine Vorlage geprüft.' };
@@ -235,6 +336,46 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	assert.ok((await call('create-page', { ...write, auftragsId: generalId })).isError);
 	assert.equal((await call('auftrag', { id: generalId })).structuredContent.status, 'gestoppt');
 
+	const compact = await call('auftrag', { entwurf: 'Die deutsche Entitätsbeschreibung ergänzen.' });
+	const compactId = compact.structuredContent.id;
+	await phase('approve-order');
+	await call('auftrag', { id: compactId });
+	const projected = await call('uai-call', { tool: 'sws-get-subject', arguments: { id: 'E1', latest: true },
+		swsFelder: ['FQ1'], auftragsId: compactId });
+	assert.deepEqual(Object.keys(projected.structuredContent.data.subjects.E1.statements), ['FQ1']);
+	const proposal = { id: 'E1', baseRevisionId: 46, descriptions: { de: 'Kompakte Beschreibung.' } };
+	const progressPacket = await call('uai-save-progress', { task: 'Test', status: 'running', summary: 'Vorschlag gespeichert.',
+		paket: { liste: 'vorschlaege', offset: 0, eintraege: [proposal] } });
+	assert.equal(progressPacket.isError, undefined, JSON.stringify(progressPacket));
+	assert.ok((await call('auftrag', { id: compactId, swsVorschlaege: 'vorschlaege' })).isError);
+	const prepared = await call('uai-sws-vorschlaege-pruefen', { auftragsId: compactId, liste: 'vorschlaege' });
+	assert.deepEqual(prepared.structuredContent, { liste: 'vorschlaege', geprueft: 1, anzahl: 1, zurFreigabeGeeignet: 1, fertig: true });
+	const proposalReview = await call('auftrag', { id: compactId, swsVorschlaege: 'vorschlaege' });
+	assert.equal(proposalReview.structuredContent?.phase, 'fields', JSON.stringify(proposalReview));
+	assert.ok((await call('uai-schreibpaket', { auftragsId: compactId })).isError);
+	await phase('approve-order');
+	await call('auftrag', { id: compactId });
+	const writePacket = await call('uai-schreibpaket', { auftragsId: compactId });
+	assert.equal(writePacket.structuredContent?.schreibvorgänge.ausgeführt, 1, JSON.stringify(writePacket));
+	const orderDir = oauthConfig(env).tokenPath + '.auftraege-test.wiki-7';
+	const path = join(orderDir, compactId + '.json');
+	const persisted = JSON.parse(await readFile(path, 'utf8'));
+	assert.deepEqual(persisted.aenderungsfreigabe[0].argumente.statements, statements);
+	persisted.aenderungsfreigabe[0].ausfuehrung = 'begonnen';
+	delete persisted.lastWrittenRevisions;
+	await writeFile(path, JSON.stringify(persisted));
+	const beforeRecovery = writesBefore();
+	const abandonedOwner = '2147483647-3edd2078-e384-491d-b4f5-cbe58d0d7018';
+	await symlink(abandonedOwner, join(orderDir, '.work.lock'));
+	await symlink(abandonedOwner, path + '.lock');
+	const recovered = await call('uai-schreibpaket', { auftragsId: compactId });
+	assert.equal(recovered.structuredContent?.schreibvorgänge.ausgeführt, 1, JSON.stringify(recovered));
+	assert.equal(writesBefore(), beforeRecovery);
+	assert.equal((await call('auftrag', { id: compactId, aktion: 'abschliessen', bericht: 'Entität geprüft.' })).structuredContent.status, 'abgeschlossen');
+	assert.equal((await call('uai-arbeitsstand', { auftragsId: compactId, feld: 'vorschlaege' })).structuredContent.anzahl, 1);
+	await phase('approve-order');
+	assert.equal((await call('auftrag', { id: compactId })).structuredContent.status, 'geprüft');
+
 	const pending = await call('auftrag', { entwurf: 'Offene Warteabfrage stoppen' });
 	const pendingId = pending.structuredContent.id;
 	const waitingForOrder = call('auftrag', { id: pendingId, waitSeconds: 180 });
@@ -242,4 +383,25 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	assert.equal((await call('auftrag', { id: pendingId, aktion: 'anhalten' })).structuredContent.status, 'gestoppt');
 	assert.equal((await waitingForOrder).structuredContent.status, 'gestoppt');
 
+	const blocked = await call('auftrag', { entwurf: 'Entitätsstatus nicht bestätigbar' });
+	const blockedId = blocked.structuredContent.id;
+	await phase('approve-order');
+	assert.equal((await call('auftrag', { id: blockedId })).structuredContent.status, 'freigegeben');
+	const unverifiedFallback = await detail({ auftragsId: blockedId, arguments: { pageId: 14004 }, fallbackToEntityPresence: true });
+	assert.equal(unverifiedFallback.structuredContent.taskStopped, true);
+	assert.equal(unverifiedFallback.structuredContent.fallback, undefined);
+	assert.match(unverifiedFallback.structuredContent.reason, /14004.*fixture-detail-error/);
+	assert.equal((await call('auftrag', { id: blockedId })).structuredContent.status, 'unterbrochen');
+
+	await phase('without-sws');
+	assert.equal((await call('uai-connect', { fresh: true })).structuredContent.status, 'pending');
+	await phase('active');
+	const standard = (await call('uai-connect', { waitSeconds: 5 })).structuredContent;
+	assert.equal(standard.swsSearchAvailable, false);
+	assert.match(standard.searchPolicy, /MediaWiki-Standardsuche/);
+	const standardTools = (await call('uai-call')).structuredContent.tools;
+	assert.ok(!standardTools.some(tool => tool.name === 'sws-list-schemas'));
+	assert.ok(standardTools.find(tool => tool.name === 'search-page').description.includes(standard.searchPolicy));
+	const standardSearch = await call('uai-call', { tool: 'search-page', arguments: { query: 'Kardinal' } });
+	assert.equal(standardSearch.structuredContent.data.matches[0].title, 'Vorlage:Beispiel');
 });
