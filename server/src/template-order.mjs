@@ -86,7 +86,7 @@ export async function withOrder(directory, id, action) {
 	});
 }
 
-async function withProcessLock(path, busy, action) {
+export async function withProcessLock(path, busy, action) {
 	const owner = process.pid + '-' + randomUUID();
 	for (;;) {
 		try {

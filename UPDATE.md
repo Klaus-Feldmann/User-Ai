@@ -1,13 +1,16 @@
-# UAI 0.3.4-beta · SPARQL-Feldsuche
+# UserAI und UAI-MCP-Server 0.4.2
 
-## Installation
+Für AufEinWort mit MediaWiki 1.47.0 und SemanticWikiSchema 0.8.0. UserAI und MCP-Server gemeinsam aktualisieren.
 
-1. Auf dem MediaWiki-Server den installierten Ordner `extensions/UserAI` sichern und durch `UserAI` aus diesem Paket ersetzen. Die Erweiterung meldet Version `0.3.4-beta`. Eine Datenbankmigration oder Neuindexierung ist für dieses Update nicht erforderlich.
-2. Auf dem Rechner des MCP-Servers `./server/update.sh "/Pfad/zum/installierten/server"` aus dem entpackten Paket ausführen. Das Skript sichert die bisherige Serverversion. Danach ChatGPT neu starten.
+1. Am Wiki-Server den Ordner `/Library/WebServer/Documents/mediawiki/extensions/UserAI` durch den Paketordner `UserAI` ersetzen.
+2. ChatGPT auf dem Rechner des MCP-Servers vollständig beenden. Im entpackten Paket den folgenden Befehl ausführen und ChatGPT danach neu starten.
 
-## Live-Test
+   ```bash
+   ./server/update.sh "/Pfad/zum/installierten/UAI-MCP-Server"
+   ```
 
-- Für den Vergleich `sws-query-entities` im Vorlagenschema nach `Kurzbeschreibung contains Hinweisbaustein` erst mit `strategy: graph` und dann mit `strategy: scan` aufrufen. Bei `scan` bis zum letzten Cursor fortsetzen und die gefundenen Entitätskennungen vergleichen. `inspected` und `elapsedMs` je Aufruf erfassen.
-- Dasselbe Verfahren mit einem Textfeld eines anderen Schemas prüfen. Auf AufEinWort eignet sich `Geburtsort contains Kues` im Personenschema.
-- Einen beliebigen Suchbegriff prüfen, der im gewählten Feld fehlt. Ein leeres Graphergebnis belegt nur, dass der Graph keine überprüfbaren Kandidaten geliefert hat. Eine vollständige Aussage setzt den Schema-Durchlauf voraus.
-- Einen bestehenden, kürzlich geänderten Feldwert über beide Wege vergleichen. Der Graph kann Änderungen verzögert enthalten. UAI prüft jeden zurückgegebenen Kandidaten am veröffentlichten Wert.
+3. In einem neuen Chat über UAI verbinden. Der MCP-Server meldet `0.4.2`.
+
+Ein neuer Auftrag wird erst angelegt, wenn der bisherige Auftrag abgeschlossen oder angehalten ist. Ein offener Abschlussbericht kann dazu im Wiki bestätigt oder zurückgestellt werden. Nach einem Chatwechsel zeigt `auftrag` ohne Argumente den aktuellen Auftrag. Alte Abschlussberichte bleiben über ihren bisherigen Link erreichbar. Das Wiki schützt den Auftragsablauf und die Fortschrittsanzeige auch bei zwei MCP-Installationen mit demselben AufEinWort-Konto.
+
+Das Update verwendet das vorhandene Datenbankschema und die vorhandenen Auftragsdaten.

@@ -2,9 +2,9 @@
 
 User AI connects an AI assistant to a MediaWiki account. A supervisor can approve connections and proposed work and follow its progress in the wiki. The optional SemanticWikiSchema integration lets the assistant read and edit entity data using the connected account's permissions.
 
-User AI **0.3.4-beta** includes the MediaWiki extension and the local MCP server. Both components use the same release version. Use matching versions, even when a release only changes the code of one component.
+User AI **0.4.2** includes the MediaWiki extension and the local MCP server. Both components use the same release version. Use matching versions, even when a release only changes the code of one component.
 
-## Search in 0.3.4-beta
+## Search in 0.4.2
 
 With SemanticWikiSchema (SWS) available, User AI can combine MediaWiki search with published entity data. It reads the relevant schema, uses its fields to assess each result, and checks a page's actual wiki categories to discover related pages. MediaWiki results can include a short excerpt. The same search process applies across schemas and namespaces.
 
@@ -16,7 +16,7 @@ When a native SWS SPARQL projection is available, `sws-query-entities` can use `
 
 Download the installer from [GitHub Releases](https://github.com/Klaus-Feldmann/User-Ai/releases) and extract it, or use a checkout of this repository.
 
-1. Place the [MediaWiki extension](UserAI/) in `extensions/UserAI`. It requires MediaWiki 1.47.0-wmf.24 or later and the OAuth extension. Configure it using [LocalSettings.example.php](UserAI/LocalSettings.example.php) and run MediaWiki's updater to create the database tables.
+1. Place the [MediaWiki extension](UserAI/) in `extensions/UserAI`. It requires MediaWiki 1.47.0 or later and the OAuth extension. Configure it using [LocalSettings.example.php](UserAI/LocalSettings.example.php) and run MediaWiki's updater to create the database tables.
 2. Set up a MediaWiki OAuth client for the assistant account as described in the [server guide](server/README.md#browser-anmeldung).
 3. On macOS, with Node.js 22 or later, npm and Python 3.8 or later installed, run the following command to install the local server and configure the Codex stdio connector.
 

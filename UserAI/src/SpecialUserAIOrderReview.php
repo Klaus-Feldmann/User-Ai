@@ -71,8 +71,13 @@ final class SpecialUserAIOrderReview extends UnlistedSpecialPage {
 			$saved = $canRevoke ? $decision === 'stopped' && $store->stop( $row ) :
 				$store->decide( $row, $decision, $feedback );
 			if ( !$saved ) {
-				$out->addWikiMsg( 'userai-order-review-unavailable' );
-				return;
+				$current = $store->find( $id );
+				$expected = $feedback === '' ? $decision : 'stopped';
+				if ( !in_array( $decision, [ 'approved', 'stopped' ], true ) || !$current ||
+					$current->uaior_status !== $expected || $current->uaior_feedback !== $feedback ) {
+					$out->addWikiMsg( 'userai-order-review-unavailable' );
+					return;
+				}
 			}
 			$out->redirect( $this->getPageTitle( $id )->getLocalURL(), '303' );
 			return;

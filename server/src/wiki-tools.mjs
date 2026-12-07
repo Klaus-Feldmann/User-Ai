@@ -1,3 +1,4 @@
+import { swsSetCheckSchema, swsWikitextGuide } from './sws-wikitext.mjs';
 import { fileInformation, managementHandlers, managementTools } from './wiki-management.mjs';
 
 const text = { type: 'string', minLength: 1 };
@@ -93,7 +94,7 @@ function pageView(page) {
 
 const revFields = 'ids|timestamp|user|comment|contentmodel|content';
 
-export function wikiTools(action, { allowPageWrites = false, actorId, fileDirectory, fetchFile, checkPageEntities } = {}) {
+export function wikiTools(action, { allowPageWrites = false, actorId, fileDirectory, fetchFile, checkPageEntities, defaultSearchNamespaces } = {}) {
 	const availableFacts = ['categories', ...(checkPageEntities ? ['swsEntityPresence'] : [])];
 	const factSelection = {
 		type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: availableFacts },
@@ -250,15 +251,29 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 			oneOf: [{ required: ['pageIds'] }, { required: ['titles'] }],
 			anyOf: [{ required: ['facts'] }, { required: ['where'] }],
 		}),
-		tool('search-page', 'Search wiki text or page titles. Set includeSnippet for short text excerpts. Pass nextCursor unchanged as continueFrom with the same search settings for further hits.', {
+		tool('search-page', 'Search wiki text or page titles. Uses the wiki site’s default search namespaces unless namespaces are supplied. Use mode text to find indexed field and option labels. Set includeSnippet for short text excerpts. Pass nextCursor unchanged as continueFrom with the same search settings for further hits.', {
 			query: text, limit, continueFrom: cursor, namespaces, includeSnippet: { type: 'boolean' },
-		}, ['query'], async ({ query, limit = 10, continueFrom, namespaces, includeSnippet }) => {
+			mode: { type: 'string', enum: ['text', 'title'] },
+		}, ['query'], async ({ query, limit = 10, continueFrom, namespaces, includeSnippet, mode }) => {
+			const scope = namespaces ?? defaultSearchNamespaces;
+			const namespaceParameter = scope?.length ? scope.join('|') : undefined;
+			const runSearch = async (parameters, queryKey, modeKey) => {
+				try {
+					return await action(parameters);
+				} catch (error) {
+					if (mode !== 'title' || error?.code !== 'search-title-disabled') throw error;
+					// CirrusSearch exposes title matching through its text-search keyword.
+					const phrase = query.replace(/[\\"]/gu, '\\$&');
+					return action({ ...parameters, [queryKey]: 'intitle:"' + phrase + '"', [modeKey]: 'text' });
+				}
+			};
 			if (includeSnippet) {
-				const response = await action({
+				const response = await runSearch({
 					action: 'query', list: 'search', srsearch: query, srlimit: limit, srprop: 'snippet',
 					...continuationArgs(continueFrom, 'sroffset'),
-					...(namespaces ? { srnamespace: namespaces.join('|') } : {}),
-				});
+					...(namespaceParameter !== undefined ? { srnamespace: namespaceParameter } : {}),
+					...(mode ? { srwhat: mode } : {}),
+				}, 'srsearch', 'srwhat');
 				const hits = response.query?.search ?? [];
 				const matches = [];
 				if (hits.length > 0) {
@@ -275,12 +290,13 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 				}
 				return { matches, nextCursor: nextCursor(response, 'sroffset') };
 			}
-			const response = await action({
+			const response = await runSearch({
 				action: 'query', generator: 'search', gsrsearch: query, gsrlimit: limit,
 				prop: 'info', inprop: 'url',
 				...continuationArgs(continueFrom, 'gsroffset'),
-				...(namespaces ? { gsrnamespace: namespaces.join('|') } : {}),
-			});
+				...(namespaceParameter !== undefined ? { gsrnamespace: namespaceParameter } : {}),
+				...(mode ? { gsrwhat: mode } : {}),
+			}, 'gsrsearch', 'gsrwhat');
 			const pages = [...(response.query?.pages ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
 			return { matches: pages.map(pageView), nextCursor: nextCursor(response, 'gsroffset') };
 		}),
@@ -509,11 +525,11 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 }
 
 export function wikiPageWriteTools(edit, deletePages, handlers, filesEnabled) {
-	const editFields = { title: text, source: { type: 'string', maxLength: 500000 }, comment: text };
+	const editFields = { title: text, source: { type: 'string', maxLength: 500000 }, comment: text, swsSetCheck: swsSetCheckSchema };
 	return [
-		tool('create-page', 'Create a new wikitext page. Existing pages are protected from overwrite.', editFields,
+		tool('create-page', 'Create a new wikitext page. Existing pages are protected from overwrite. ' + swsWikitextGuide, editFields,
 			['title', 'source', 'comment'], (args) => edit(args, true), { write: true }),
-		tool('update-page', 'Replace the wikitext of an existing page using the revision ID obtained when reading the page.', {
+		tool('update-page', 'Replace the wikitext of an existing page using the revision ID obtained when reading the page. ' + swsWikitextGuide, {
 			...editFields, baseRevisionId: id,
 		}, ['title', 'source', 'comment', 'baseRevisionId'], (args) => edit(args, false), { write: true }),
 		tool('delete-pages', 'Delete one explicit list of wiki pages in a single approval. No title patterns or redirect targets. Review every title before approving.', {

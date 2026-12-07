@@ -8,7 +8,7 @@ For field-specific filters, discover the relevant schema and inspect the needed 
 
 Use class, short description and application/use-case text as complementary selection evidence, without over-restricting to one class or one literal substring. Read the documentation for selected candidates when usage details are needed. Categories provide additional candidates and conceptual context, and are not relegated to a last-resort path.
 
-sws-query-entities uses a bounded scan of schema members by default. Its filters are AND-combined. equals compares primitive parts (select option IDs); contains is case-insensitive for textual parts. Follow nextCursor even when a page contains no matches. A complete negative requires inspecting every relevant page and establishing sufficient coverage. Derived/external data-view values are not included.
+sws-query-entities uses a bounded scan of schema members by default. Its filters are AND-combined. equals compares primitive parts (select option IDs); contains is case-insensitive for textual parts. Follow nextCursor even when a page contains no matches. A complete negative requires inspecting every relevant page and establishing sufficient coverage. Filters include values written by #sws-set. Nonempty editor values win on the same field. Results report the two sources as statements and wikitextStatements. Live external data-view values are not included.
 
 Use the field key or an unambiguous localized label from the schema for filters and returned fields. Returned statements use stable field keys. An ambiguous label returns the possible keys.
 

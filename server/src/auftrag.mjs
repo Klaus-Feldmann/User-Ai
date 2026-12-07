@@ -30,12 +30,15 @@ export const schema = {
 	type: 'object', additionalProperties: false,
 	properties: {
 		aenderungen: orderChangesSchema,
-		swsVorschlaege: { anyOf: [swsProposalsSchema, listKey],
-			description: 'Kompakte SWS-Änderungsvorschläge oder Name ihrer gespeicherten Arbeitsliste. UAI ergänzt vorhandene Feldwerte und prüft die Ausgangsrevision.' },
+		swsVorschlaege: { anyOf: [{
+			...swsProposalsSchema,
+			items: { anyOf: [swsProposalsSchema.items, { type: 'object', additionalProperties: true }] },
+		}, listKey],
+			description: 'Kompakte SWS-Änderungsvorschläge oder Name ihrer gespeicherten Arbeitsliste. Benennung als label und Feldänderungen unter felder übergeben. UAI ergänzt vorhandene Werte und prüft die Ausgangsrevision.' },
 		vorlagen: selectionSchema,
 		feldAenderung: entityFieldChangeSchema,
 		vorlagenauftrag: { type: 'boolean', description: 'Kompatibilität für bisherige Vorlagenaufrufe. Neue Aufträge verwenden aenderungen.' },
-		aktion: { type: "string", enum: ["anhalten","abschliessen","pruefen"] },
+		aktion: { type: "string", enum: ["anhalten","fortsetzen","abschliessen","pruefen"] },
 		seitenabbruch: {
 			type: 'object', additionalProperties: false, required: ['titel', 'schritt', 'grund'],
 			description: 'Einen ermittelten seitenbezogenen Abbruch für den Abschlussbericht festhalten und weiterarbeiten.',
@@ -46,6 +49,7 @@ export const schema = {
 			},
 		},
 		bericht: { type: "string", minLength: 1, maxLength: 480 },
+		ausgesparteListe: { ...listKey, description: 'Beim Abschließen optional eine gespeicherte Arbeitsliste mit Aussparungen (jeweils titel und grund) in den vollständigen Bericht übernehmen.' },
 		entwurf: { type: 'string', minLength: 1, maxLength: 6000, description: 'Vollständiger Auftrag einschließlich Umfang, Werkzeugen und Ergebnis.' },
 		begruendungDerAbweichung: {
 			type: 'string', minLength: 1, maxLength: 4000,
@@ -56,7 +60,7 @@ export const schema = {
 	},
 };
 
-export async function auftrag(args, { directory, allocate, notify, ask, read, clearReport }) {
+export async function auftrag(args, { directory, allocate, notify, ask, read, clearReport, rememberOrder }) {
 	if (!directory) throw new Error('Der Auftragsspeicher ist nicht eingerichtet.');
 	if (args.swsVorschlaege !== undefined) throw new Error('SWS-Vorschläge benötigen die Wiki-Auftragsfreigabe.');
 	if (Object.hasOwn(args, 'id')) {
@@ -100,7 +104,8 @@ export async function auftrag(args, { directory, allocate, notify, ask, read, cl
 				}
 			};
 			if (args.aktion === 'anhalten') {
-				if (record.status !== 'freigegeben') throw new Error('Nur laufende Aufträge können angehalten werden.');
+				if (!['ausstehend', 'freigegeben', 'unterbrochen'].includes(record.status))
+					throw new Error('Nur offene Aufträge können angehalten werden.');
 				record.status = 'gestoppt';
 				await save();
 				await notify(record.name, 'stopped', 'Auftrag angehalten.');
@@ -129,6 +134,7 @@ export async function auftrag(args, { directory, allocate, notify, ask, read, cl
 	const path = join(directory, record.id + '.json');
 	await mkdir(directory, { recursive: true, mode: 0o700 });
 	await writeFile(path, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
+	await rememberOrder?.(record.id);
 	const finish = async status => {
 		record.status = status;
 		const temp = path + '.tmp';

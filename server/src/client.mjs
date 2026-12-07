@@ -50,6 +50,10 @@ export function createUaiClient({ action, rest, download, allowWrites = false })
 		const args = { ...original };
 		for (const step of call.prepare ?? []) {
 			switch (step) {
+				case 'encode-table-column-filters':
+					args.encodedColumnFilters = JSON.stringify(args.columnFilters.map(({ kind, key, value }) =>
+						[kind, key, value]));
+					break;
 				case 'resolve-page-id':
 					args.pageId = await resolvePage(args);
 					break;

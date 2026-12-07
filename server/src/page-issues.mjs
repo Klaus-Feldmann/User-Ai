@@ -9,7 +9,7 @@ export function localPageReason(error) {
 	}
 }
 
-export const settledChange = plan => ['ausgefuehrt', 'abgebrochen'].includes(plan.ausfuehrung);
+export const settledChange = plan => ['ausgefuehrt', 'abgebrochen', 'unbestaetigt'].includes(plan.ausfuehrung);
 
 const titleKey = title => title.normalize('NFC').trim().replace(/[ _]+/g, ' ');
 export const pageAlreadyAborted = (record, title) =>
@@ -40,8 +40,8 @@ export function excludeAbortedPages(record, plans) {
 	});
 }
 
-export function recordPageIssue(record, { titel, schritt, grund, url }) {
-	const entry = { titel, schritt, grund, ...(url ? { url } : {}) };
+export function recordPageIssue(record, { titel, schritt, grund, url, unbestaetigt }) {
+	const entry = { titel, schritt, grund, ...(url ? { url } : {}), ...(unbestaetigt ? { unbestaetigt: true } : {}) };
 	const entries = record.abbrueche ??= [];
 	if (!entries.some(existing => existing.titel === titel && existing.schritt === schritt && existing.grund === grund))
 		entries.push(entry);

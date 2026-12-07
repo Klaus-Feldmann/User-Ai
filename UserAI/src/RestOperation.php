@@ -14,6 +14,7 @@ use MediaWiki\Rest\HttpException;
 final class RestOperation {
 
 	public const OPERATIONS = [
+		'schema-table' => [ 'sws-read-table', true, 'newGetSavedSchemaTableApi' ],
 		'subject-rest' => [ 'sws-get-subject', true, 'newGetSubjectApi' ],
 		'search-subjects' => [ 'sws-search-subjects', true, 'newGetSubjectLabelsApi' ],
 		'create-main-subject' => [ 'sws-create-subject', false, 'newCreateMainSubjectApi' ],
@@ -56,6 +57,9 @@ final class RestOperation {
 		}
 
 		[ , , $factory ] = self::OPERATIONS[$operation];
+		if ( !method_exists( SWSExtension::class, $factory ) ) {
+			throw new HttpException( 'The compatible SWS operation is unavailable.', 503 );
+		}
 		return SWSExtension::$factory();
 	}
 }

@@ -5,7 +5,7 @@ import { mediaWikiTransport } from './mediawiki-transport.mjs';
 import { connectToWiki, createSessionServer } from './server.mjs';
 import { BrowserLoginRequiredError, login, oauthConfig, storeToken, tokenProvider } from './oauth.mjs';
 import { describeIdentityFailure } from './login-diagnostics.mjs';
-import { handshake, supervisorSession } from './supervisor.mjs';
+import { handshake, supervisorApprovalCache, supervisorSession } from './supervisor.mjs';
 
 function transportFor(actionUrl, restUrl, getToken, proof) {
 	return mediaWikiTransport({
@@ -78,7 +78,8 @@ async function main() {
 	const wiki = new URL(actionUrl).host;
 	serveStdio(() => {
 		const transport = (proof) => transportFor(actionUrl, restUrl, tokenProvider(config), proof);
-		const session = supervisorSession({ wikiUrl: actionUrl, actionFor: (proof) => transport(proof).action });
+		const session = supervisorSession({ wikiUrl: actionUrl, actionFor: (proof) => transport(proof).action,
+			approvalCache: supervisorApprovalCache(config.tokenPath + '.approval') });
 		let currentProof;
 		return createSessionServer({
 			wiki,
@@ -93,6 +94,7 @@ async function main() {
 					try { result = await session.connect(options); }
 					catch (error) {
 						if (!(error instanceof BrowserLoginRequiredError) && error.status !== 401 && error.code !== 'mwoauth-invalid-authorization') throw error;
+						if (!options.ask) throw error;
 						await requestLogin({ ...options, wiki, authenticate })
 							.catch(cause => { throw Object.assign(cause, { loginDialog: true }); });
 						options.signal?.throwIfAborted();
@@ -102,11 +104,12 @@ async function main() {
 						currentProof = undefined;
 						return result;
 					}
-					if (result.proof === currentProof) return { status: 'active' };
+					const status = { status: 'active', approval: result.approval, expiresAt: result.expiresAt };
+					if (result.proof === currentProof) return status;
 					const client = createUaiClient({ ...transport(result.proof), allowWrites: allowSwsWrites });
 					const definitions = await connectToWiki(client, { expectedActorId: config.expectedActorId, allowPageWrites, allowSwsWrites, fileDirectory });
 					currentProof = result.proof;
-					return { status: 'active', definitions };
+					return { ...status, definitions };
 				} catch (error) {
 					currentProof = undefined;
 					if (error.loginDialog || error instanceof BrowserLoginRequiredError) throw error;

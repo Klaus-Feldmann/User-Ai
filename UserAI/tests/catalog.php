@@ -5,6 +5,28 @@ declare( strict_types = 1 );
 use AEWI\UserAI\ToolCatalog;
 
 require_once __DIR__ . '/../src/ToolCatalog.php';
+require_once __DIR__ . '/../src/ClassificationReader.php';
+
+// Simulate availability of the saved-table handler independently of the MediaWiki installation.
+$oldSws = json_decode( ToolCatalog::read( true ), false, 512, JSON_THROW_ON_ERROR );
+if ( in_array( 'sws-read-table', array_column( $oldSws->tools, 'name' ), true ) ) {
+	throw new RuntimeException( 'The table tool must require the SWS handler.' );
+}
+eval( 'namespace AEWI\SWS; final class SWSExtension { public static function newGetSavedSchemaTableApi() {} }' );
+
+$withoutColumnFilters = json_decode( ToolCatalog::read( true ), false, 512, JSON_THROW_ON_ERROR );
+$table = $withoutColumnFilters->tools[0];
+if ( isset( $table->inputSchema->properties->columnFilters ) || count( $table->calls ) !== 1 ) {
+	throw new RuntimeException( 'Older SWS installations must keep the original saved-table interface.' );
+}
+eval( 'namespace AEWI\SWS\Application\Queries\GetSchemaTable; final class SchemaTableOptions { public function setColumnFilters() {} }' );
+
+if ( in_array( 'sws-read-classifications', array_column( $withoutColumnFilters->tools, 'name' ), true ) ) {
+	throw new RuntimeException( 'The classification tool must require the SWS classification reader.' );
+}
+eval( 'namespace AEWI\SWS\EntryPoints;
+	class ClassificationLookup {} class ClassificationTypeStore {} class ClassificationValue {}
+	class PageClassification { public static function pair() {} }' );
 
 $source = json_decode( file_get_contents( __DIR__ . '/../catalog/v1.json' ), false, 512, JSON_THROW_ON_ERROR );
 $served = json_decode( ToolCatalog::read( true ), false, 512, JSON_THROW_ON_ERROR );
@@ -41,7 +63,7 @@ foreach ( $catalog['tools'] as $tool ) {
 		}
 	}
 }
-if ( count( $standalone['tools'] ) !== 5 || count( $names ) !== 21 || $catalog['version'] !== 1 ) {
+if ( count( $standalone['tools'] ) !== 5 || count( $names ) !== 23 || $catalog['version'] !== 1 ) {
 	throw new RuntimeException( 'Unexpected standalone or full UAI catalog' );
 }
-echo "21 portable tools, 5 standalone tools, REST binding and CSRF checks passed.\n";
+echo "23 portable tools, 5 standalone tools, REST binding and CSRF checks passed.\n";

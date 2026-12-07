@@ -22,11 +22,23 @@ namespace {
 		public function newDeleteQueryBuilder(): ReviewQuery { return new ReviewQuery( $this, 'delete' ); }
 		public function newInsertQueryBuilder(): ReviewQuery { return new ReviewQuery( $this, 'insert' ); }
 		public function affectedRows(): int { return $this->affected; }
-		public function expr( string $field, string $op, int $value ): callable {
-			return static fn ( array $row ): bool => $op === '<=' ? $row[$field] <= $value : $row[$field] > $value;
+		public function doAtomicSection( string $method, callable $work ): mixed { return $work(); }
+		public function expr( string $field, string $op, int|string $value ): callable {
+			return static fn ( array $row ): bool => match ( $op ) {
+				'<=' => $row[$field] <= $value,
+				'>' => $row[$field] > $value,
+				'!=' => $row[$field] !== $value,
+			};
 		}
 		public function orExpr( array $terms ): callable {
-			return static fn ( array $row ): bool => (bool)array_intersect_assoc( $terms, $row );
+			return static function ( array $row ) use ( $terms ): bool {
+				foreach ( $terms as $field => $term ) {
+					if ( is_int( $field ) ? $term( $row ) : $row[$field] === $term ) {
+						return true;
+					}
+				}
+				return false;
+			};
 		}
 	}
 
@@ -38,7 +50,7 @@ namespace {
 		public function __construct( private ReviewDatabase $db, private string $operation ) {
 		}
 		public function __call( string $name, array $args ): self {
-			if ( !in_array( $name, [ 'select', 'from', 'update', 'deleteFrom', 'insertInto', 'ignore', 'caller', 'orderBy', 'limit' ], true ) ) {
+			if ( !in_array( $name, [ 'select', 'from', 'update', 'deleteFrom', 'insertInto', 'ignore', 'caller', 'orderBy', 'limit', 'forUpdate' ], true ) ) {
 				throw new LogicException( $name );
 			}
 			return $this;
@@ -76,10 +88,13 @@ namespace {
 			}
 			return false;
 		}
+		public function fetchField(): int { return 1; }
 		public function execute(): void {
 			$this->db->affected = 0;
 			if ( $this->operation === 'insert' ) {
-				$this->db->rows[$this->values['uaior_id']] ??= $this->values;
+				if ( isset( $this->values['uaior_id'] ) ) {
+					$this->db->rows[$this->values['uaior_id']] ??= $this->values;
+				}
 				return;
 			}
 			foreach ( $this->db->rows as $id => $row ) {
@@ -127,14 +142,29 @@ namespace {
 	check( $store->find( $package )?->uaior_status === 'stopped', 'Closing the order overwrote a revocation.' );
 	check( $store->find( $report )?->uaior_status === 'pending', 'Closing the order prevented report acknowledgement.' );
 	$other = '00000000-0000-4000-8000-000000000005';
-	$store->create( $other, 1, 7, 'Auftrag 33', 'fields', 'Änderungen' );
+	$blocked = $store->create( $other, 1, 7, 'Auftrag 33', 'draft', 'Entwurf' );
+	check( $blocked->blockingReview->uaior_id === $report && $store->find( $other ) === null,
+		'A second draft was created while the report was open.' );
 	check( $store->pending( 1, 7, $task )?->uaior_phase === 'report', 'The banner query omitted the report phase.' );
-	check( $store->pending( 1, 7, 'Auftrag 33' )?->uaior_phase === 'fields', 'The banner query did not filter by order.' );
+	check( $store->pending( 1, 7, 'Auftrag 33' ) === null, 'The banner query did not filter by order.' );
 	check( $store->pending( 1, 7, 'Auftrag 34' ) === null, 'An unrelated pending review matched the order.' );
 	$db->rows[$report]['uaior_expires'] = time() - 1;
-	check( $store->find( $report )?->uaior_status === 'pending', 'An old report cannot be reopened for review.' );
+	check( $store->find( $report )?->uaior_status === 'pending' && $store->pending( 1, 7 )?->uaior_id === $report,
+		'An open report disappeared from the banner after its original deadline.' );
 	check( $store->decide( $store->find( $report ), 'approved', '' ), 'An old report cannot be confirmed.' );
-	$store->create( '00000000-0000-4000-8000-000000000006', 1, 7, 'Auftrag 34', 'draft', 'Entwurf' );
+	$next = $store->create( $other, 1, 7, 'Auftrag 33', 'draft', 'Entwurf' );
+	check( $next->uaior_id === $other && $store->decide( $next, 'approved', '' ),
+		'The next draft did not open after confirmation.' );
+	$last = '00000000-0000-4000-8000-000000000006';
+	$blocked = $store->create( $last, 1, 7, 'Auftrag 34', 'draft', 'Entwurf' );
+	check( $blocked->blockingReview->uaior_id === $other && $store->find( $last ) === null,
+		'A second draft was created during approved work.' );
+	check( $store->blockingReview( 1, 7, $task )?->uaior_id === $other &&
+		$store->blockingReview( 1, 7, 'Auftrag 33' ) === null,
+		'The active order does not control which task can update the banner.' );
+	check( $store->stop( $store->find( $other ) ), 'The active order could not be stopped.' );
+	check( $store->create( $last, 1, 7, 'Auftrag 34', 'draft', 'Entwurf' )->uaior_id === $last,
+		'Stopping did not release the order slot.' );
 	check( $store->find( $report )?->uaior_status === 'approved' &&
 		$store->find( $report )?->uaior_text === 'Abschluss', 'The original report was removed or changed.' );
 	echo "Order approval lifetime checks passed.\n";

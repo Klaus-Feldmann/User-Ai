@@ -104,6 +104,10 @@ final class ApiUserAI extends ApiBase {
 					'orderDraftIntro' => true,
 					'namespaceEntityScan' => $hasSws,
 					'catalogVersion' => 1,
+					'searchNamespaces' => array_values( array_intersect(
+						MediaWikiServices::getInstance()->getSearchEngineConfig()->defaultNamespaces(),
+						array_keys( MediaWikiServices::getInstance()->getSearchEngineConfig()->searchableNamespaces() )
+					) ),
 					'helpTopics' => self::TOPICS,
 					'profile' => $this->readProfile( $hasSws ),
 					'tools' => [
@@ -120,13 +124,16 @@ final class ApiUserAI extends ApiBase {
 							[ 'name' => 'sws-query-entities', 'operation' => 'query-entities', 'readOnly' => true,
 								'requiredArguments' => [ 'schema' ] ],
 							[ 'name' => 'sws-get-query-capabilities', 'operation' => 'backend-capabilities', 'readOnly' => true ],
+							...( ClassificationReader::available() ? [
+								[ 'name' => 'sws-read-classifications', 'operation' => 'classifications', 'readOnly' => true ],
+							] : [] ),
 							...self::restTools(),
 						] : [] ),
 					],
 					'accessPolicy' => 'Access this wiki exclusively through UAI. Other access paths or external sources require separate, explicit supervisor approval for the specific access. Stop the task and report the tool, affected step and observed failure if a required UAI tool is missing or fails technically.',
 					'sourcePolicy' => $config->get( 'UserAISourcePolicy' ) ??
 						'Combine wiki full-text search, categories and structured data as appropriate. Cite the wiki pages or entities used. Verify known candidates directly when indexes may lag.',
-					'operations' => $hasSws ? [ 'context', 'help', 'catalog', 'profile-template', 'subject', 'page-subjects', 'page-entity-presence', ...self::SCHEMA_OPERATIONS ] : [ 'context', 'help', 'catalog', 'profile-template' ],
+					'operations' => $hasSws ? [ 'context', 'help', 'catalog', 'profile-template', 'subject', 'page-subjects', 'page-entity-presence', ...( ClassificationReader::available() ? [ 'classifications' ] : [] ), ...self::SCHEMA_OPERATIONS ] : [ 'context', 'help', 'catalog', 'profile-template' ],
 				];
 				break;
 			case 'catalog':
@@ -154,6 +161,20 @@ final class ApiUserAI extends ApiBase {
 				$presenter = new RestGetPageSubjectsPresenter();
 				SWSExtension::getInstance()->newGetPageSubjectsQuery( $presenter, $authority )->execute( $params['pageid'] );
 				$reply = [ 'version' => self::VERSION, 'data' => json_encode( $presenter->getJsonArray(), JSON_THROW_ON_ERROR ) ];
+				break;
+			case 'classifications':
+				if ( !$hasSws || !ClassificationReader::available() ) {
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+				}
+				try {
+					$data = ( new ClassificationReader() )->read( $authority, $params );
+				} catch ( InvalidArgumentException $exception ) {
+					$this->dieWithError( [ 'apierror-badparams', $exception->getMessage() ], 'badparams' );
+				}
+				if ( $data === null ) {
+					$this->dieWithError( 'apierror-missingtitle', 'missingtitle' );
+				}
+				$reply = [ 'version' => self::VERSION, 'data' => json_encode( $data, JSON_THROW_ON_ERROR ) ];
 				break;
 			case 'page-entity-presence':
 				if ( !$hasSws ) {
@@ -232,6 +253,15 @@ final class ApiUserAI extends ApiBase {
 				}
 			}
 			$row = $store->create( $id, $owner, $actor, $task, $phase, $text );
+			if ( isset( $row->blockingReview ) ) {
+				$blocking = $row->blockingReview;
+				return [
+					'version' => self::VERSION,
+					'status' => 'blocked',
+					'task' => $blocking->uaior_task,
+					'approvalUrl' => SpecialPage::getTitleFor( 'UserAIOrderReview', $blocking->uaior_id )->getCanonicalURL(),
+				];
+			}
 			if ( !$row ) {
 				$this->dieWithError( 'userai-order-review-unavailable', 'userai-order-review-unavailable' );
 			}
@@ -311,7 +341,10 @@ final class ApiUserAI extends ApiBase {
 
 	private static function restTools(): array {
 		$tools = [];
-		foreach ( RestOperation::OPERATIONS as $operation => [ $name, $readOnly ] ) {
+		foreach ( RestOperation::OPERATIONS as $operation => [ $name, $readOnly, $factory ] ) {
+			if ( !method_exists( SWSExtension::class, $factory ) ) {
+				continue;
+			}
 			$tools[] = [ 'name' => $name, 'operation' => $operation, 'readOnly' => $readOnly, 'transport' => 'rest' ];
 		}
 		return $tools;
@@ -490,7 +523,7 @@ final class ApiUserAI extends ApiBase {
 
 	public function getAllowedParams(): array {
 		return [
-			'operation' => [ self::PARAM_TYPE => [ ...self::HANDSHAKE, ...self::REVIEW_OPERATIONS, 'next-order-number', 'clear-reviewed-report', 'save-progress', 'context', 'help', 'catalog', 'profile-template', 'subject', 'page-subjects', 'page-entity-presence', ...self::SCHEMA_OPERATIONS ], self::PARAM_REQUIRED => true ],
+			'operation' => [ self::PARAM_TYPE => [ ...self::HANDSHAKE, ...self::REVIEW_OPERATIONS, 'next-order-number', 'clear-reviewed-report', 'save-progress', 'context', 'help', 'catalog', 'profile-template', 'subject', 'page-subjects', 'page-entity-presence', 'classifications', ...self::SCHEMA_OPERATIONS ], self::PARAM_REQUIRED => true ],
 			'reviewtext' => [ self::PARAM_TYPE => 'string' ],
 			'reviewdraftreason' => [ self::PARAM_TYPE => 'string' ],
 			'reviewphase' => [ self::PARAM_TYPE => OrderReviewStore::PHASES ],
@@ -501,6 +534,11 @@ final class ApiUserAI extends ApiBase {
 			'topic' => [ self::PARAM_TYPE => self::TOPICS, self::PARAM_DFLT => 'overview' ],
 			'id' => [ self::PARAM_TYPE => 'string' ],
 			'name' => [ self::PARAM_TYPE => 'string' ],
+			'classificationtitle' => [ self::PARAM_TYPE => 'string' ],
+			'classificationvalue' => [ self::PARAM_TYPE => 'string' ],
+			'classificationlimit' => [
+				self::PARAM_TYPE => 'integer', self::PARAM_MIN => 1, self::PARAM_MAX => 100, self::PARAM_DFLT => 50,
+			],
 			'cursor' => [ self::PARAM_TYPE => 'string' ],
 			'entityquery' => [ self::PARAM_TYPE => 'string' ],
 			'entitypageids' => [ self::PARAM_TYPE => 'string' ],

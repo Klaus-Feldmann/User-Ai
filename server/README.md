@@ -1,4 +1,4 @@
-# UAI MCP Server 0.3.4-beta
+# UAI MCP Server 0.4.2
 
 Eigenständiger MCP-Server über stdio für User AI ab 0.1.0-beta.4.
 Softwaredesign Klaus Feldmann / AufEinWort, Programmierung ChatGPT / Sophos.
@@ -12,9 +12,9 @@ von Model Context Protocol (Apache-2.0). Das Paket ist GPL-2.0-or-later.
    `./server/update.sh "/Pfad/zum/installierten/server"` ausführen.
    Das Skript sichert die bisherige Version.
 3. ChatGPT neu starten. Bei der nächsten Verbindungsfreigabe meldet sich der
-   Server als `0.3.4-beta`.
+   Server als `0.4.2`.
 
-Für die schnelle Graphsuche wird die MediaWiki-Erweiterung UserAI 0.3.4-beta benötigt.
+Für die schnelle Graphsuche wird die MediaWiki-Erweiterung UserAI 0.4.2 benötigt.
 Es gibt keine Datenbankmigration.
 
 Eine fehlende Seite beim Detailabruf mit `sws-get-page-subjects` wird mit

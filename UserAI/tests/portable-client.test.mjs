@@ -15,6 +15,7 @@ function fixture(allowWrites = false) {
 			actions.push(args);
 			switch (args.operation) {
 				case 'catalog': return { userai: { version: 1, data } };
+				case 'classifications': return { userai: { version: 1, data: '{"mode":"pages","pages":[]}' } };
 				case 'query-entities': return { userai: { version: 1, data: '{"matches":[],"nextCursor":"next"}' } };
 				case 'profile-template': return { userai: { version: 1, text: 'Profile' } };
 				case 'context': return { userai: { version: 1, actorId: 7, profile: { status: 'loaded' } } };
@@ -39,11 +40,27 @@ function fixture(allowWrites = false) {
 	return { client, actions, requests };
 }
 
-test('loads and registers 21 unique MCP definitions without another MCP server', async () => {
+test('loads and registers 23 unique MCP definitions without another MCP server', async () => {
 	const { client } = fixture();
 	const definitions = mcpDefinitions(await client.loadCatalog());
-	assert.equal(new Set(definitions.map((tool) => tool.name)).size, 21);
+	assert.equal(new Set(definitions.map((tool) => tool.name)).size, 23);
+	assert.ok(definitions.some((tool) => tool.name === 'sws-read-table'));
+	assert.ok(definitions.some((tool) => tool.name === 'sws-read-classifications'));
 	assert.equal(definitions.find((tool) => tool.name === 'sws-update-subject').inputSchema.properties.baseRevisionId.type, 'integer');
+});
+
+test('passes the raw classification filter and cursor to the UAI Action API', async () => {
+	const { client, actions } = fixture();
+	const result = await client.invoke(catalog, 'sws-read-classifications', {
+		name: 'Sprachstufe', value: 'uig.', cursor: 'next', limit: 10,
+	});
+	assert.equal(result.mode, 'pages');
+	assert.deepEqual(actions[0], {
+		action: 'userai', operation: 'classifications', formatversion: 2,
+		name: 'Sprachstufe', classificationvalue: 'uig.', cursor: 'next', classificationlimit: 10,
+	});
+	await client.invoke(catalog, 'sws-read-classifications', { title: 'weyd-' });
+	assert.equal(actions[1].classificationtitle, 'weyd-');
 });
 
 test('serializes entity description, field filters and cursor for the UAI Action API', async () => {

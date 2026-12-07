@@ -46,14 +46,15 @@ namespace {
 	use MediaWiki\Session\CookieSessionProvider;
 
 	class ReviewFixture {
-		public array $messages = [], $headers = [], $form = [], $decisions = [];
+		public array $messages = [], $headers = [], $form = [], $decisions = [], $redirects = [];
+		public bool $decisionAlreadySaved = false;
 		public string $html = '';
 		public int $viewer = 1;
 		public bool $posted = false;
 		public $row;
 		public function __construct() {
 			$this->row = (object)[ 'uaior_id' => 'review-id', 'uaior_owner' => 1, 'uaior_actor' => 7,
-				'uaior_task' => 'Sophos · Auftrag 9', 'uaior_status' => 'pending', 'uaior_phase' => 'fields',
+				'uaior_task' => 'Sophos · Auftrag 9', 'uaior_status' => 'pending', 'uaior_feedback' => '', 'uaior_phase' => 'fields',
 				'uaior_text' => str_repeat( "Langer Auftrag\n", 250 ) . '<script>Text</script>' ];
 		}
 		public function __call( $name, $args ) {}
@@ -73,9 +74,15 @@ namespace {
 		public function getEditToken( $salt ) { return 'token-' . $salt; }
 		public function matchEditToken( $token, $salt ) { return $token === $this->getEditToken( $salt ); }
 		public function getLocalURL() { return '/review'; }
+		public function redirect( $url, $code ) { $this->redirects[] = [ $url, $code ]; }
 		public function stop( $row ) { $row->uaior_status = 'stopped'; return true; }
 		public function decide( $row, $decision, $feedback ) {
 			$this->decisions[] = [ $decision, $feedback ];
+			if ( $this->decisionAlreadySaved ) {
+				$row->uaior_status = $feedback === '' ? $decision : 'stopped';
+				$row->uaior_feedback = $feedback;
+				return false;
+			}
 			return true;
 		}
 	}
@@ -98,6 +105,15 @@ namespace {
 	$fixture->form = [ 'token' => 'token-review-id', 'decision' => 'approved', 'feedback' => 'Bitte ändern' ];
 	$page->execute( 'review-id' );
 	check( $fixture->decisions === [ [ 'approved', 'Bitte ändern' ] ], 'Supervisor decision was not sent to storage.' );
+	$fixture = SpecialUserAIOrderReview::$fixture = new ReviewFixture();
+	$fixture->posted = $fixture->decisionAlreadySaved = true;
+	$fixture->form = [ 'token' => 'token-review-id', 'decision' => 'approved' ];
+	$page->execute( 'review-id' );
+	$page->execute( 'review-id' );
+	check( $fixture->redirects === [ [ '/review', '303' ], [ '/review', '303' ] ] &&
+		$fixture->decisions === [ [ 'approved', '' ] ] && $fixture->messages === [],
+		'Submitting the same approved decision again must preserve the recorded decision.' );
+
 	$fixture = SpecialUserAIOrderReview::$fixture = new ReviewFixture();
 	$fixture->viewer = 7;
 	$page->execute( 'review-id' );

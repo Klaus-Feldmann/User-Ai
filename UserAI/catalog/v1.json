@@ -10,6 +10,322 @@
   },
   "tools": [
     {
+      "name": "sws-read-table",
+      "description": "Read a saved SWS table from its wiki page. Uses the stored filter and column definitions. For #sws-table:Einordnungen, field keys are classification names. Use sws-read-classifications to query classifications without a saved table. Supports searching the full result, ordering and pagination. If the page has multiple tables, select a table number from the returned list. A partial page can have a nextCursor even when rows is empty.",
+      "requiresSws": true,
+      "requiresSwsFactory": "newGetSavedSchemaTableApi",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "table": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Table number on the wiki page, starting at 1. Omit to use the only table or discover available tables."
+          },
+          "search": {
+            "type": "string",
+            "maxLength": 250,
+            "description": "Search the visible row values before pagination, using the same search as the wiki table."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Rows per page, default 50. Use a smaller page for long cells."
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Pass nextCursor unchanged with the same page, table and query settings."
+          },
+          "orderKind": {
+            "type": "string",
+            "enum": [
+              "meta",
+              "field"
+            ]
+          },
+          "order": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "An entity metadata key, schema field key or classification name. Requires orderKind and direction."
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "filterColumn": {
+            "type": "string",
+            "enum": [
+              "show",
+              "hide"
+            ]
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9-]{1,35}$"
+          },
+          "columnFilters": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Additional case-insensitive filters on visible columns, applied to all rows before pagination. All filters must match the same row. Use returned column keys; use kind meta for id, label, description or language.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "field",
+                    "meta"
+                  ]
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 250
+                }
+              },
+              "required": [
+                "kind",
+                "key",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      },
+      "calls": [
+        {
+          "transport": "rest",
+          "method": "GET",
+          "path": "/uai/v0/saved-schema-table",
+          "operation": "schema-table",
+          "require": [
+            "title"
+          ],
+          "query": {
+            "title": "title",
+            "table": "table",
+            "search": "search",
+            "limit": "limit",
+            "cursor": "cursor",
+            "orderkind": "orderKind",
+            "order": "order",
+            "direction": "direction",
+            "filtercolumn": "filterColumn",
+            "lang": "language",
+            "columnfilters": "encodedColumnFilters"
+          },
+          "when": {
+            "argument": "columnFilters",
+            "present": true
+          },
+          "prepare": [
+            "encode-table-column-filters"
+          ]
+        },
+        {
+          "transport": "rest",
+          "method": "GET",
+          "path": "/uai/v0/saved-schema-table",
+          "operation": "schema-table",
+          "require": [
+            "title"
+          ],
+          "query": {
+            "title": "title",
+            "table": "table",
+            "search": "search",
+            "limit": "limit",
+            "cursor": "cursor",
+            "orderkind": "orderKind",
+            "order": "order",
+            "direction": "direction",
+            "filtercolumn": "filterColumn",
+            "lang": "language"
+          }
+        }
+      ]
+    },
+    {
+      "name": "sws-read-classifications",
+      "description": "Read SWS page classifications from the current readable index. Without a selector, list names with datatype and distinct page counts. With name, list distinct values and page counts. With name and exact raw value, list matching pages. With title or pageId, list assignments for that page and check indexStatus. Follow nextCursor with the same name, value and limit until null. An unconfirmed page status does not establish absence.",
+      "requiresSws": true,
+      "requiresClassifications": true,
+      "annotations": {
+        "title": "Read SWS classifications",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Exact raw value. Requires name."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Rows per page for name, value and matching-page lists. Default 50."
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 81
+          }
+        },
+        "additionalProperties": false,
+        "dependentRequired": {
+          "value": [
+            "name"
+          ]
+        },
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "pageId"
+                  ]
+                },
+                {
+                  "required": [
+                    "name"
+                  ]
+                },
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "cursor"
+                  ]
+                },
+                {
+                  "required": [
+                    "limit"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "pageId"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "title"
+                  ]
+                },
+                {
+                  "required": [
+                    "name"
+                  ]
+                },
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "cursor"
+                  ]
+                },
+                {
+                  "required": [
+                    "limit"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "title"
+                  ]
+                },
+                {
+                  "required": [
+                    "pageId"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "classifications",
+          "parameters": {
+            "name": "name",
+            "classificationvalue": "value",
+            "classificationtitle": "title",
+            "pageid": "pageId",
+            "classificationlimit": "limit",
+            "cursor": "cursor"
+          },
+          "response": "json-data"
+        }
+      ]
+    },
+    {
       "name": "next-order-number",
       "description": "Nächste Auftragsnummer vergeben.",
       "annotations": {
@@ -230,7 +546,7 @@
     },
     {
       "name": "sws-get-page-subjects",
-      "description": "Lists the SWS Subjects attached to a wiki page — each with full structured data — and identifies the page's Main Subject. Enabled only when the wiki has SWS installed. This is the bridge from a wiki page (which you may already have from get-page) into its knowledge-graph data: one call returns every subject's statements, so you don't need to resolve subject IDs first. Dependent Subjects are listed with the hostSubject they belong to. Accepts a page title or a numeric page ID. Pre-1.0: the SWS API may change without notice.",
+      "description": "Lists the SWS Subjects attached to a wiki page — each with full structured data — and identifies the page's Main Subject. Enabled only when the wiki has SWS installed. This is the bridge from a wiki page (which you may already have from get-page) into its knowledge-graph data: one call returns every subject's statements, so you don't need to resolve subject IDs first. For page classifications assigned by #sws-set in current SWS versions, use sws-read-classifications. Dependent Subjects are listed with the hostSubject they belong to. Accepts a page title or a numeric page ID. Pre-1.0: the SWS API may change without notice.",
       "annotations": {
         "title": "Get SWS page subjects",
         "readOnlyHint": true,
@@ -356,7 +672,7 @@
     },
     {
       "name": "sws-query-entities",
-      "description": "Finds SWS entities by own descriptions and stored schema fields. Use strategy graph for verified text candidates from the native SPARQL projection. Missing graph candidates cannot establish absence or completeness. The default scan reads schema members and supports all existing filters. Follow nextCursor even when a batch is empty. The result reports the strategy used, entities inspected and elapsedMs.",
+      "description": "Finds SWS entities by own descriptions and stored schema fields. Use strategy graph for verified text candidates from the native SPARQL projection. Missing graph candidates cannot establish absence or completeness. The default scan reads schema members and supports all existing filters. Follow nextCursor even when a batch is empty. The result reports the strategy used, entities inspected and elapsedMs. Filters use effective values from statements and wikitextStatements, with nonempty editor values taking precedence. Returned fields retain their source maps.",
       "annotations": {
         "title": "Query SWS entity fields",
         "readOnlyHint": true,
@@ -382,7 +698,10 @@
           },
           "strategy": {
             "type": "string",
-            "enum": ["scan", "graph"],
+            "enum": [
+              "scan",
+              "graph"
+            ],
             "description": "Default scan. Graph checks candidates from stored text fields or own entity descriptions against published entities. Its candidate-only coverage applies even when nextCursor is null."
           },
           "filters": {

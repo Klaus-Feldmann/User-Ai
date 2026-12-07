@@ -18,11 +18,38 @@ final class OrderReviewStore {
 	}
 
 	public function create( string $id, int $owner, int $actor, string $task, string $phase, string $text ): ?object {
+		return $this->withAccountLock( $actor,
+			fn () => $this->createLocked( $id, $owner, $actor, $task, $phase, $text ) );
+	}
+
+	public function withAccountLock( int $actor, callable $work ): mixed {
+		return $this->db->doAtomicSection( __METHOD__, function () use ( $actor, $work ) {
+			// Different MCP installations share this account's counter row in the wiki.
+			$this->db->newInsertQueryBuilder()->insertInto( 'uai_order_counter' )->ignore()
+				->row( [ 'uaioc_actor' => $actor, 'uaioc_number' => 0 ] )->caller( __METHOD__ )->execute();
+			$this->db->newSelectQueryBuilder()->select( 'uaioc_number' )->from( 'uai_order_counter' )
+				->where( [ 'uaioc_actor' => $actor ] )->forUpdate()->caller( __METHOD__ )->fetchField();
+			return $work();
+		} );
+	}
+
+	private function createLocked( string $id, int $owner, int $actor, string $task, string $phase, string $text ): ?object {
 		$now = time();
 		$this->db->newDeleteQueryBuilder()->deleteFrom( 'uai_order_review' )
 			->where( $this->db->expr( 'uaior_expires', '<=', $now ) )
-			->andWhere( [ 'uaior_status' => 'pending', 'uaior_phase' => [ 'draft', 'fields' ] ] )
-			->caller( __METHOD__ )->execute();
+			->andWhere( [
+				'uaior_owner' => $owner, 'uaior_actor' => $actor,
+				'uaior_status' => 'pending', 'uaior_phase' => [ 'draft', 'fields' ],
+			] )->caller( __METHOD__ )->execute();
+
+		$existing = $this->find( $id );
+		if ( !$existing ) {
+			$blocking = $this->blockingReview( $owner, $actor, $task, $phase );
+			if ( $blocking ) {
+				return (object)[ 'blockingReview' => $blocking ];
+			}
+		}
+
 		$this->db->newInsertQueryBuilder()->insertInto( 'uai_order_review' )->ignore()->row( [
 			'uaior_id' => $id,
 			'uaior_owner' => $owner,
@@ -38,6 +65,35 @@ final class OrderReviewStore {
 		return $row && (int)$row->uaior_owner === $owner && (int)$row->uaior_actor === $actor &&
 			$row->uaior_task === $task && $row->uaior_phase === $phase && $row->uaior_text === $text
 			? $row : null;
+	}
+
+	/** Must be called under the account lock. A null phase checks progress updates. */
+	public function blockingReview( int $owner, int $actor, string $task, ?string $phase = null ): ?object {
+		$account = [ 'uaior_owner' => $owner, 'uaior_actor' => $actor ];
+		$conditions = $account + [ 'uaior_status' => 'pending' ];
+		if ( $phase === null ) {
+			$conditions[] = $this->db->expr( 'uaior_task', '!=', $task );
+		}
+		$pending = $this->selectBlockingReview( $conditions + [ 'uaior_phase' => 'report' ] ) ??
+			$this->selectBlockingReview( [
+				...$conditions, 'uaior_phase' => [ 'draft', 'fields' ],
+				$this->db->expr( 'uaior_expires', '>', time() ),
+			] );
+		if ( $pending ) {
+			return $pending;
+		}
+
+		$approved = $account + [ 'uaior_status' => 'approved', 'uaior_phase' => 'draft' ];
+		if ( $phase !== 'draft' ) {
+			$approved[] = $this->db->expr( 'uaior_task', '!=', $task );
+		}
+		return $this->selectBlockingReview( $approved );
+	}
+
+	private function selectBlockingReview( array $conditions ): ?object {
+		return $this->db->newSelectQueryBuilder()->select( [ 'uaior_task', 'uaior_id' ] )->from( 'uai_order_review' )
+			->where( $conditions )->orderBy( [ 'uaior_expires', 'uaior_id' ], 'DESC' )->limit( 1 )
+			->forUpdate()->caller( __METHOD__ )->fetchRow() ?: null;
 	}
 
 	public function find( string $id ): ?object {
@@ -61,7 +117,7 @@ final class OrderReviewStore {
 				'uaior_actor' => $actor,
 				'uaior_status' => 'pending',
 				...( $task === null ? [] : [ 'uaior_task' => $task ] ),
-				$this->db->expr( 'uaior_expires', '>', time() ),
+				$this->db->orExpr( [ 'uaior_phase' => 'report', $this->db->expr( 'uaior_expires', '>', time() ) ] ),
 			] )->orderBy( [ 'uaior_expires', 'uaior_id' ], 'DESC' )->limit( 1 )
 			->caller( __METHOD__ )->fetchRow() ?: null;
 	}

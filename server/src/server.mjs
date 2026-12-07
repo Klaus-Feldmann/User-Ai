@@ -1,12 +1,14 @@
+import { classificationKey, projectSwsFields, swsWikitextGuide, verifySwsSet } from './sws-wikitext.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { approvedChange, checkEntityChange, prepareChanges, subjectValues, swsProposalsSchema } from './order-changes.mjs';
+import { approvedChange, checkEntityChange, duplicateSwsIds, prepareChanges, subjectValues, swsProposalsSchema, verifyEntityWrite, verifyPageWrite } from './order-changes.mjs';
 import { checkpointLimit, checkpointPacket, checkpointPage, checkpointSummary, listKey, updateCheckpoint } from './order-checkpoint.mjs';
 import { resolveAppLocale } from './app-locale.mjs';
 import { randomUUID } from 'node:crypto';
 import { idPattern, validateReplacement, withAccountWork, withOrder } from './template-order.mjs';
+import { currentOrder, holdsOrderSlot, rememberCurrentOrder } from './current-order.mjs';
 import { auftrag, bannerText, draftTextWithIntro, schema as auftragSchema } from './auftrag.mjs';
-import { beginOrderWork, noteResearchActivity, wikiAuftrag } from './wiki-auftrag.mjs';
+import { beginOrderWork, canResumePreparation, noteResearchActivity, pausePreparation, wikiAuftrag } from './wiki-auftrag.mjs';
 import { validateEntityFieldReplacement } from './entity-field-order.mjs';
 import { fromJsonSchema, McpServer } from '@modelcontextprotocol/server';
 import { discoverDataView } from './sws-data-view.mjs';
@@ -16,7 +18,7 @@ import { wikiTools, wikiPageWriteTools } from './wiki-tools.mjs';
 import { mcpDefinitions } from './client.mjs';
 import { abortRelatedChanges, localPageReason, pageAlreadyAborted, PageIssue, recordPageIssue, settledChange } from './page-issues.mjs';
 
-export const serverInfo = { name: 'uai-mcp-server', version: '0.3.4-beta' };
+export const serverInfo = { name: 'uai-mcp-server', version: '0.4.2' };
 const serverInstance = randomUUID();
 const runtime = { serverVersion: serverInfo.version, serverInstance };
 const runtimeLabel = 'UAI-Server ' + serverInfo.version + ' · Instanz ' + serverInstance;
@@ -26,37 +28,81 @@ const searchIntro = 'Gib vor der ersten Wiki-Abfrage zu einer neuen Suchfrage in
 const swsSearchTools = ['sws-list-schemas', 'sws-get-schema', 'sws-query-entities'];
 const swsSearchPolicy = [
 	'Ermittle mit sws-list-schemas das zum Thema der Frage passende Schema und lies seine Felddefinitionen mit sws-get-schema. Die im Schema definierten Informationsträger bestimmen, welche Feldwerte du für die Suche und die Antwort stärker gewichtest.',
+	'Wenn eine Wikiseite mit einer SWS-Tabelle die Arbeitsgrundlage vorgibt, verwende sws-read-table, sofern verfügbar. Übernimm die gespeicherten Tabellenfilter und lies die Seiten über nextCursor fort. Zusätzliche Auswahlregeln für sichtbare Spalten kannst du bei Bedarf über columnFilters eingrenzen, sofern das Werkzeug sie anbietet. Prüfe bei Bedarf die zurückgegebenen Feldwerte auf die gemeinte Bedingung.',
 	'Nutze SWS und die MediaWiki-Standardsuche gemeinsam. search-page kann mit includeSnippet einen Trefferausschnitt liefern. Führe die Funde je Wiki-Seite zusammen und berücksichtige auch Funde aus nur einem Suchweg. Lies gezielt die SWS-Feldwerte bereits gefundener Seiten.',
+	'Fragt der Benutzer nach einem Namen oder einer ausgeschriebenen Benennung, verwende zusätzlich sws-search-subjects mit dem Namensbegriff und, soweit bestimmt, dem passenden Schema. Gewichte einen exakten Treffer in den gespeicherten Entitätsbenennungen (labels) höher als einen bloßen Volltexttreffer. Bei einem ausdrücklich gesuchten exakten Seitentitel hat der tatsächliche Seitentitel Vorrang. Prüfe bei gleichnamigen Treffern, welches Schema und welche Seite zur Frage passen. Unterscheiden sich Entitätsbenennung und Seitentitel, zeige beide an und verwende für Links und Einbindungen den tatsächlichen Seitentitel. Bei Funktionsfragen bleiben Kurzbeschreibung und Beschreibung maßgeblich.',
 	'Nutze sws-query-entities über alle Namensräume hinweg, wenn eine Feldabfrage zusätzliche Funde erschließt. Für Kandidaten aus gespeicherten Textfeldern oder der Entitätsbeschreibung verwende strategy graph, sofern das Werkzeug sie anbietet. UAI prüft diese Kandidaten an den veröffentlichten Entitäten.',
 	'Graphkandidaten belegen einzelne Treffer. Wenn die Frage Vollständigkeit oder eine belastbare Aussage über fehlende Treffer verlangt, verwende den Schema-Durchlauf ab der ersten Seite und folge seinem Cursor bis zum Ende. Berücksichtige dabei unbestätigte Entitäten.',
 	'Prüfe von relevanten Treffern aus mit get-page-facts die tatsächlichen Wiki-Kategorien. Nutze passende Kategorien für den Anwendungsbereich und für weitere Treffer und berücksichtige bei Bedarf Einbindungen. Kategorie und Klassenzuordnung sind Hinweise auf die Relevanz.',
 	'Bei einer offenen Anwendungsfrage gib zunächst einen kurzen belegten Überblick und frage gezielt nach dem Einsatzzweck, falls er die Auswahl beeinflusst. Verwende die Standardsuche auch dann, wenn kein passendes Schema existiert oder die Entitätsabfrage leer bleibt.',
+	'Für Seiteneinordnungen wie Sprachstufe verwende sws-read-classifications, sofern verfügbar. Für eine vollständige Trefferliste folge nextCursor bis zum Ende.',
 	'Wenn der Suchweg geprüft werden soll, nenne die verwendeten Felder, die ausgeführte Strategie, die Zahl der geprüften Entitäten und die gemessene Zeit der Feldabfrage.',
 ].join(' ');
 const mediaWikiSearchPolicy = 'Die SWS-Schemasuche ist in dieser Verbindung nicht verfügbar. Verwende die MediaWiki-Standardsuche (search-page).';
 const searchTools = new Set([
 	'search-page', 'list-pages', 'get-category-members', 'list-maintenance-pages', 'list-page-usage',
-	'sws-list-schemas', 'sws-get-schema', 'sws-query-entities', 'sws-search-subjects',
+	'sws-list-schemas', 'sws-get-schema', 'sws-query-entities', 'sws-search-subjects', 'sws-read-table', 'sws-read-classifications',
 	'sws-get-query-capabilities', 'sws-sparql-query', 'sws-cypher-query', 'wikibase-query',
 ]);
 const resultLimit = 500000;
 const individualPageReads = new Set(['get-page', 'get-page-by-id', 'get-template-documentation', 'get-revision',
-	'get-page-history', 'sws-get-subject', 'sws-get-page-subjects', 'swsbase-get-data-view', 'sws-get-processing-status']);
+	'get-page-history', 'sws-get-subject', 'sws-get-page-subjects', 'swsbase-get-data-view', 'sws-get-processing-status', 'sws-read-classifications']);
 const swsWriteNames = new Set(swsWriteDefinitions.map(({ name }) => name));
 
 const progressToolName = 'uai-save-progress';
-const proposalValidator = fromJsonSchema(swsProposalsSchema);
-const validateProposals = async proposals => {
-	const validated = await proposalValidator['~standard'].validate(proposals);
-	if (validated.issues) throw new Error('Die SWS-Vorschlagsliste fehlt oder ist ungültig.');
-	if (new Set(validated.value.map(item => item.id)).size !== validated.value.length)
-		throw new Error('Dieselbe Entität nur einmal pro Freigabe vorlegen.');
-	return validated.value;
-};
+const proposalValidator = fromJsonSchema(swsProposalsSchema.items);
+function validateProposals(proposals) {
+	if (!Array.isArray(proposals) || !proposals.length || proposals.length > swsProposalsSchema.maxItems)
+		throw new Error('Die SWS-Vorschlagsliste fehlt, ist leer oder überschreitet die Auftragsgrenze.');
+	return proposals;
+}
+
+function argumentKeys(schema, args, prefix = '') {
+	if (!args || typeof args !== 'object' || Array.isArray(args)) return [];
+	const properties = schema.properties ?? {};
+	const problems = (schema.required ?? []).filter(key => !Object.hasOwn(args, key))
+		.map(key => 'Erforderliches Argument fehlt: ' + prefix + key);
+	for (const [key, value] of Object.entries(args)) {
+		const child = Object.hasOwn(properties, key) ? properties[key] : schema.additionalProperties;
+		if (child === false) problems.push('Unzulässiges Argument: ' + prefix + key);
+		else if (child && typeof child === 'object') problems.push(...argumentKeys(child, value, prefix + key + '.'));
+	}
+	return problems;
+}
+
+function argumentProblem(schema, args, issues) {
+	const keys = argumentKeys(schema, args);
+	if (keys.length) return keys.join(' · ');
+	return issues.map(issue =>
+		[issue.path?.map(part => typeof part === 'object' ? part.key : part).join('.'), issue.message]
+			.filter(Boolean).join(' · ')).join(' · ');
+}
+
+async function checkProposal(proposal, index, duplicates, report) {
+	const id = typeof proposal?.id === 'string' && proposal.id.trim() ? proposal.id : undefined;
+	const checked = await proposalValidator['~standard'].validate(proposal);
+	if (!checked.issues && !duplicates.has(id)) return checked.value;
+	const grund = checked.issues
+		? proposal && typeof proposal === 'object' && !Array.isArray(proposal)
+			? argumentProblem(swsProposalsSchema.items, proposal, checked.issues)
+			: 'Ein SWS-Vorschlag muss als Objekt gespeichert werden.'
+		: 'Mehrere Vorschläge für dieselbe Entitäts-ID. Einen gemeinsamen Vorschlag vorlegen.';
+	report({ titel: id ?? 'Vorschlag ' + (index + 1), schritt: 'Vorbereitung · sws-update-subject', grund });
+}
+
+async function checkInlineProposals(proposals, report) {
+	const duplicates = duplicateSwsIds(proposals);
+	const valid = [];
+	for (const [index, proposal] of proposals.entries()) {
+		const entry = await checkProposal(proposal, index, duplicates, report);
+		if (entry) valid.push(entry);
+	}
+	return valid;
+}
 const progressTool = {
 	name: progressToolName,
 	provider: 'userai',
-	description: 'Sichere nach Recherchebeginn bestätigte Zwischenstände im offenen Auftrag. fortsetzung ersetzt die bisherigen Daten. Mit paket eine Treffer- oder Vorschlagsliste ab ihrem bestätigten Offset ergänzen. Gleiches Paket kann nach Unterbrechung erneut übermittelt werden. Mit uai-arbeitsstand gezielt abrufen. Keine Zugangsdaten speichern.',
+	description: 'Sichere nach Recherchebeginn bestätigte Zwischenstände im offenen Auftrag. fortsetzung ersetzt die bisherigen Daten. Mit paket eine Treffer- oder Vorschlagsliste ab ihrem bestätigten Offset ergänzen. Gleiches Paket kann nach Unterbrechung erneut übermittelt werden. SWS-Vorschläge als Objekte in eintraege übergeben. Mit uai-arbeitsstand gezielt abrufen. Keine Zugangsdaten speichern.',
 	annotations: { title: 'UAI-Arbeitsstand speichern', readOnlyHint: false, destructiveHint: false },
 	inputSchema: {
 		type: 'object',
@@ -148,13 +194,16 @@ export async function connectToWiki(client, { allowPageWrites = false, allowSwsW
 		: undefined;
 	return [...definitions, ...dataView, ...wikiTools(client.coreAction, {
 		allowPageWrites, actorId: context.actorId, fileDirectory, fetchFile: client.download, checkPageEntities,
+		defaultSearchNamespaces: Array.isArray(context.searchNamespaces)
+			? context.searchNamespaces.filter(ns => Number.isSafeInteger(ns) && ns >= 0)
+			: undefined,
 	})];
 }
 
 function wikiReviewOperations(client, actionModule, localizedDraftIntro) {
 	const call = async (operation, args) => {
 		const { userai } = await client.coreAction({ action: actionModule, operation, ...args });
-		if (userai?.version !== 1 || !['pending', 'approved', 'stopped', 'expired', 'closed'].includes(userai.status))
+		if (userai?.version !== 1 || !['pending', 'approved', 'stopped', 'expired', 'closed', 'blocked'].includes(userai.status))
 			throw new Error('Das Wiki hat den Stand der Auftragsprüfung nicht bestätigt.');
 		return userai;
 	};
@@ -166,6 +215,8 @@ function wikiReviewOperations(client, actionModule, localizedDraftIntro) {
 				else if (reason) args.reviewdraftreason = reason;
 			}
 			const reply = await call('order-review-create', args);
+			if (reply.status === 'blocked' && (typeof reply.task !== 'string' || !reply.task))
+				throw new Error('Das Wiki hat den laufenden Auftrag nicht angegeben.');
 			if (typeof reply.approvalUrl !== 'string' || (reply.status === 'pending' && reviewphase !== 'report' && !Number.isSafeInteger(reply.expiresAt)))
 				throw new Error('Das Wiki hat keinen Freigabelink geliefert.');
 			return reply;
@@ -254,7 +305,19 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 	const runExclusive = async action => {
 		if (calls || changingOrder) return errorResult('Ein UAI-Arbeitsaufruf läuft bereits.');
 		calls++;
-		try { return await withAccountWork(orderDirectory, action); }
+		try {
+			return await withAccountWork(orderDirectory, async () => {
+				if (order) {
+					const current = await currentOrder(orderDirectory);
+					if (current?.id === order.id) order = current;
+					else {
+						order = undefined;
+						halted = undefined;
+					}
+				}
+				return action();
+			});
+		}
 		catch (error) { return approvalError(error); }
 		finally { calls--; }
 	};
@@ -275,8 +338,10 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 					return errorResult('Einen Recherchezwischenstand erst nach Beginn der Recherche und außerhalb der Speicherung melden.');
 				if (isProgress && save) {
 					const now = Date.now();
-					const data = updateCheckpoint(record.rechercheStand?.daten, fortsetzung, paket);
-					if (fortsetzung) delete record.swsVorbereitung;
+					const previous = record.rechercheStand?.daten;
+					const data = updateCheckpoint(previous, fortsetzung, paket);
+					const preparedList = record.swsVorbereitung?.liste;
+					if (preparedList && !isDeepStrictEqual(previous?.[preparedList], data[preparedList])) delete record.swsVorbereitung;
 					record.letzteAktivitaet = now;
 					record.rechercheZwischenstand = args.summary.trim();
 					record.rechercheStand = {
@@ -363,10 +428,6 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 
 	const processOrderCall = async (args, context) => {
 		if (changingOrder || calls) return errorResult('Auftragsvorgang läuft. Bitte erneut versuchen.');
-		if (args.entwurf && (order?.review || order?.status === 'freigegeben')) return errorResult('Laufenden Auftrag oder offene Freigabe zuerst abschließen.');
-		if (halted && !args.entwurf && !args.id) return halted;
-		if (args.id && (args.vorlagen || args.aenderungen || args.swsVorschlaege || args.aktion || args.seitenabbruch) && order && order.id !== args.id)
-			return errorResult('Diese ID gehört zu einem anderen Auftrag.');
 		changingOrder = true;
 		try {
 			return await withAccountWork(orderDirectory, async () => {
@@ -377,31 +438,51 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 				const progress = writeTools.get(progressToolName)?.tool;
 				if (!progress) return errorResult('Auftrag benötigt eine aktive UAI-Verbindung mit Banner.');
 				try {
-					if ((args.feldAenderung || args.aenderungen || args.swsVorschlaege || args.seitenabbruch) && !progress.review)
+					if ((args.feldAenderung || args.aenderungen || args.swsVorschlaege || args.seitenabbruch || args.ausgesparteListe !== undefined) && !progress.review)
 						return errorResult('Feld- und Änderungsfreigaben sowie Seitenabbruchmeldungen benötigen die Wiki-Auftragsfreigabe.');
 					const processOrder = progress.review ? wikiAuftrag : auftrag;
-					if (progress.review && args.id && order && order.id !== args.id && (order.review || order.status === 'freigegeben'))
-						return errorResult('Diese ID gehört zu einem anderen Auftrag.');
+					const current = await currentOrder(orderDirectory);
+					const requestedDraft = Boolean(args.entwurf);
+					const otherOrder = current && args.id && args.id !== current.id;
+					const statusOnly = !args.aktion && !args.vorlagen && !args.aenderungen && !args.swsVorschlaege && !args.seitenabbruch;
+					if (otherOrder && (statusOnly || args.aktion === 'pruefen')) {
+						const previous = await withOrder(orderDirectory, args.id, record => record);
+						return dataResult(orderStatus(previous));
+					}
+					if (otherOrder) return errorResult('Dieser Auftrag ist nicht der aktuelle Auftrag des Kontos.');
+					const occupied = holdsOrderSlot(current);
+					if ((requestedDraft && occupied) || (!requestedDraft && !args.id)) {
+						if (!current) return errorResult('Es gibt noch keinen Auftrag für dieses Konto.');
+						args = { id: current.id };
+					}
 					const record = await processOrder(args, {
 						directory: orderDirectory,
 						allocate: progress.allocate,
+						rememberOrder: id => rememberCurrentOrder(orderDirectory, id),
 						read, validateWrite, verifyApproval, clearReport: progress.clearReport,
-						validateProposals,
+						validateProposals, checkInlineProposals,
 						notify: (task, status, summary, reporttoken) => progress.invoke({ task, status, summary, reporttoken }),
 						ask: params => context.mcpReq.elicitInput(params),
 						review: progress.review,
 						signal: context.signal,
 					});
-					if (args.entwurf || !order || args.id === order.id || args.aktion || args.vorlagen || args.aenderungen || args.swsVorschlaege) order = record;
-					if (args.entwurf) halted = undefined;
+					if (order?.id !== record.id || (args.aktion === 'fortsetzen' && record.status === 'freigegeben')) halted = undefined;
+					order = record;
+					const held = requestedDraft && occupied ? {
+						neuerAuftragAngelegt: false,
+						hinweis: current.name + ' war bereits offen. ' + (record.review?.phase === 'report'
+							? 'Den Abschlussbericht zuerst bestätigen oder zurückstellen.'
+							: holdsOrderSlot(record) ? 'Diesen Auftrag zuerst abschließen oder anhalten.'
+								: 'Der Auftrag ist jetzt beendet. Einen neuen Entwurf separat vorlegen.'),
+					} : {};
 					if (record.review?.approvalUrl) {
 						const { id, name, status, review: { approvalUrl, expiresAt, phase } } = record;
-						return { structuredContent: { id, name, status, approvalUrl, expiresAt, phase }, content: [{
+						return { structuredContent: { id, name, status, approvalUrl, expiresAt, phase, ...held }, content: [{
 							type: 'text',
-							text: name + ' · [' + (phase === 'report' ? 'Abschlussbericht prüfen' : 'Auftrag prüfen') + '](' + approvalUrl + ')\nDie Entscheidung unter derselben ID mit waitSeconds abrufen. Auftrags-ID: ' + id,
+							text: (held.hinweis ? held.hinweis + '\n' : '') + name + ' · [' + (phase === 'report' ? 'Abschlussbericht prüfen' : 'Auftrag prüfen') + '](' + approvalUrl + ')\nDie Entscheidung unter derselben ID mit waitSeconds abrufen. Auftrags-ID: ' + id,
 						}] };
 					}
-					const status = record.sequential ? orderStatus(record) : record;
+					const status = { ...(record.sequential ? orderStatus(record) : record), ...held };
 					const details = status.naechsterSchritt?.hinweis;
 					return { structuredContent: status, content: [{ type: 'text', text: JSON.stringify(status) },
 						...(details ? [{ type: 'text', text: details }] : [])] };
@@ -414,6 +495,12 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 							? 'Nach der Verbindung den gespeicherten Auftrag unter derselben ID abrufen: ' + orderId
 							: 'Nach der Verbindungsfreigabe den ursprünglichen Auftrag erneut vorlegen.' });
 						return connection;
+					}
+					if (error.code === 'userai-order-in-progress') {
+						return { structuredContent: { neuerAuftragAngelegt: false, laufenderAuftrag: error.task,
+							pruefLink: error.approvalUrl }, content: [{
+							type: 'text', text: error.message + ' [Laufenden Auftrag ansehen](' + error.approvalUrl + ')',
+						}] };
 					}
 					if (args.id && order?.id === args.id)
 						order = await auftrag({ id: args.id }, { directory: orderDirectory });
@@ -429,7 +516,7 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 		}
 	};
 	server.registerTool('auftrag', {
-		description: 'Für gewünschte Wiki-Änderungen einen Entwurf aus dem aktuellen Auftrag erstellen. Reine Such- und Leseanfragen nach der Verbindungsfreigabe direkt über die Lesewerkzeuge beantworten. Klarstellungen und Ergänzungen des Auftraggebers zu diesem Auftrag einbeziehen. Vorgaben aus früheren Aufträgen nur übernehmen, soweit der Auftraggeber ausdrücklich auf sie verweist. Vor dem Vorlegen prüfen, ob jede Auswahlregel, jeder Ausschluss und jede verlangte Änderung aus dem aktuellen Auftrag folgt oder als Abweichung für die Machbarkeit begründet ist. Vor der Auftragsbestätigung prüfen, wie das beabsichtigte Ergebnis mit den verfügbaren UAI-Werkzeugen und Freigaben erreichbar ist. Geeignete Abfragen und Werkzeuge innerhalb der Vorgaben frei wählen. Ist der verlangte Ablauf nicht durchführbar, eine durchführbare Fassung für dasselbe Ziel als Entwurf mit begruendungDerAbweichung vorlegen. Die Begründung nennt die geänderten Vorgaben und den Grund. UAI zeigt sie vor dem angepassten Entwurf an. Bei unverändertem Auftrag die Begründung weglassen. Falls keine durchführbare Fassung für das beabsichtigte Ergebnis möglich ist, das Hindernis im Chat begründen. Den vollständigen Auftrag einschließlich Auswahlregeln, Umfang und Ergebnis vorlegen. Nach einer Freigabe die freigegebene Phase und naechsterSchritt aus der Werkzeugantwort verwenden. Eine Freigabe ist ein Zwischenschritt. Im selben Turn die Recherche mit uai-call und derselben auftragsId beginnen oder die bereits freigegebenen Schreibvorgänge abarbeiten. Keine weitere Startfreigabe einholen. Nach Chat-Unterbrechung den Auftrag mit auftrag und derselben id abrufen und am gespeicherten Stand fortsetzen. Technischen Halt oder Stornierung beachten. Bestätigte Treffer und Vorschläge mit uai-save-progress paketweise sichern und mit uai-arbeitsstand ausschnittsweise abrufen. Für SWS-Feld- und Beschreibungsänderungen kompakte swsVorschlaege nutzen. Gespeicherte Vorschläge mit uai-sws-vorschlaege-pruefen paketweise vorbereiten, danach unter derselben ID mit ihrem Listennamen gemeinsam zur Schreibfreigabe vorlegen. Für allgemeine Schreibvorgänge aenderungen verwenden. Höchstens 500 verschiedene von Änderungen betroffene Seiten und 1.000 Schreibvorgänge je Änderungsauftrag. Gelesene Seiten zählen zu keiner dieser Grenzen. Recherche und freigegebene Schreibvorgänge der Reihe nach ausführen. UAI prüft SWS-Aktualisierungen nach dem Speichern und meldet den Arbeitsstand im Wiki. Jeder Eintrag enthält werkzeug und argumente ohne auftragsId. Freigabelink sofort anzeigen und die Entscheidung unter derselben ID mit waitSeconds abrufen. Nach Schreibfreigabe die gespeicherten Einzeländerungen mit uai-schreibpaket und der auftragsId ausführen. Bis ergebnis_pruefen wiederholen. Einen einzelnen freigegebenen Sammelvorgang mit dem angegebenen Werkzeug ausführen. Bei einem Hindernis einer einzelnen Seite diese abbrechen und mit der nächsten fortfahren. Eigene Feststellungen mit seitenabbruch unter derselben ID erfassen. Vom Server gemeldete Seitenabbrüche sind bereits erfasst. Kein zweiter Durchlauf. anhalten stoppt einen offenen Auftrag. Zum Abschluss abschliessen mit einer kurzen Zusammenfassung in bericht verwenden. UAI ergänzt die erfassten Fälle. Die Abschlussprüfung zeigt den vollständigen Bericht. Der Berichtslink bleibt nach der Bestätigung abrufbar. Mit id oder pruefen den Abschlussbericht eines Auftrags wiederfinden.',
+		description: 'Für gewünschte Wiki-Änderungen einen Entwurf aus dem aktuellen Auftrag erstellen. Reine Such- und Leseanfragen nach der Verbindungsfreigabe direkt über die Lesewerkzeuge beantworten. Klarstellungen und Ergänzungen des Auftraggebers zu diesem Auftrag einbeziehen. Vorgaben aus früheren Aufträgen nur übernehmen, soweit der Auftraggeber ausdrücklich auf sie verweist. Vor dem Vorlegen prüfen, ob jede Auswahlregel, jeder Ausschluss und jede verlangte Änderung aus dem aktuellen Auftrag folgt oder als Abweichung für die Machbarkeit begründet ist. Vor der Auftragsbestätigung prüfen, wie das beabsichtigte Ergebnis mit den verfügbaren UAI-Werkzeugen und Freigaben erreichbar ist. Geeignete Abfragen und Werkzeuge innerhalb der Vorgaben frei wählen. Ist der verlangte Ablauf nicht durchführbar, eine durchführbare Fassung für dasselbe Ziel als Entwurf mit begruendungDerAbweichung vorlegen. Die Begründung nennt die geänderten Vorgaben und den Grund. UAI zeigt sie vor dem angepassten Entwurf an. Bei unverändertem Auftrag die Begründung weglassen. Falls keine durchführbare Fassung für das beabsichtigte Ergebnis möglich ist, das Hindernis im Chat begründen. Den vollständigen Auftrag einschließlich Auswahlregeln, Umfang und Ergebnis vorlegen. Ohne Argumente den aktuellen Auftrag dieses Kontos abrufen. Solange ein Auftrag offen ist, legt UAI keinen weiteren an. Bei neuerAuftragAngelegt=false gehört die Antwort zum bisherigen Auftrag. Diesen zuerst abschließen oder nach Anweisung des Auftraggebers anhalten. Nach einer Freigabe die freigegebene Phase und naechsterSchritt aus der Werkzeugantwort verwenden. Eine Freigabe ist ein Zwischenschritt. Im selben Turn die Recherche mit uai-call und derselben auftragsId beginnen oder die bereits freigegebenen Schreibvorgänge abarbeiten. Keine weitere Startfreigabe einholen. Nach Chat-Unterbrechung den Auftrag mit auftrag und derselben id abrufen und am gespeicherten Stand fortsetzen. Technischen Halt oder Stornierung beachten. Bestätigte Treffer und Vorschläge mit uai-save-progress paketweise sichern und mit uai-arbeitsstand ausschnittsweise abrufen. Für SWS-Benennungen, Feld- und Beschreibungsänderungen kompakte swsVorschlaege nutzen. Die Vorschläge in paket.eintraege als Objekte speichern. Benennung als label und Feldänderungen unter felder übergeben. Das Schema ergibt sich aus der Entität. Eine vor der Schreibfreigabe unterbrochene Vorbereitung mit fortsetzen unter derselben ID wieder aufnehmen. Gespeicherte Vorschläge mit uai-sws-vorschlaege-pruefen paketweise vorbereiten, danach unter derselben ID mit ihrem Listennamen gemeinsam zur Schreibfreigabe vorlegen. Für allgemeine Schreibvorgänge aenderungen verwenden. Höchstens 500 verschiedene von Änderungen betroffene Seiten und 1.000 Schreibvorgänge je Änderungsauftrag. Gelesene Seiten zählen zu keiner dieser Grenzen. Recherche und freigegebene Schreibvorgänge der Reihe nach ausführen. UAI liest SWS-Aktualisierungen und Wikitextänderungen nach dem Speichern zurück und vergleicht sie mit den freigegebenen Werten. Jeder Eintrag enthält werkzeug und argumente ohne auftragsId. Freigabelink sofort anzeigen und die Entscheidung unter derselben ID mit waitSeconds abrufen. Nach Schreibfreigabe die gespeicherten Einzeländerungen mit uai-schreibpaket und der auftragsId ausführen. Bis ergebnis_pruefen wiederholen. Einen einzelnen freigegebenen Sammelvorgang mit dem angegebenen Werkzeug ausführen. Bei einem Hindernis einer einzelnen Seite diese abbrechen und mit der nächsten fortfahren. Eigene Feststellungen mit seitenabbruch unter derselben ID erfassen. Vom Server gemeldete Seitenabbrüche sind bereits erfasst. Kein zweiter Durchlauf. anhalten stoppt einen offenen Auftrag. Vor dem Abschluss Rechercheaussparungen als Arbeitsliste mit titel und grund sichern. Zum Abschluss abschliessen mit einer kurzen Zusammenfassung in bericht und gegebenenfalls dem Listennamen in ausgesparteListe verwenden. UAI ergänzt die bestätigten Änderungen, ausgesparte oder abgebrochene Fälle und unbestätigte Rücklesungen im vollständigen Bericht zur Abschlussprüfung. Der Berichtslink bleibt nach der Bestätigung abrufbar. Mit id oder pruefen den Abschlussbericht eines Auftrags wiederfinden.',
 		annotations: { title: 'Auftrag', readOnlyHint: false, destructiveHint: false },
 		inputSchema: fromJsonSchema(auftragSchema),
 	}, async ({ waitSeconds, ...args }, context) => {
@@ -494,9 +581,16 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 	const validateWrite = async (name, args) => {
 		const active = writeTools.get(name);
 		if (name === progressToolName || !active) throw new Error('Schreibwerkzeug nicht verfügbar: ' + name);
-		if (Object.hasOwn(args, 'auftragsId')) throw new Error('Auftrags-ID gehört nicht in die Werkzeugargumente.');
+		if (Object.hasOwn(args, 'auftragsId')) throw new PageIssue('Unzulässiges Argument: auftragsId. Die Auftrags-ID gehört zur Änderungsfreigabe.');
 		const validated = await active.inputSchema['~standard'].validate(args);
-		if (validated.issues) throw new Error('Ungültige Argumente für Schreibwerkzeug: ' + name);
+		if (validated.issues) throw new PageIssue('Ungültige Argumente für Schreibwerkzeug: ' + name +
+			' · ' + argumentProblem(active.tool.inputSchema, args, validated.issues));
+		const pairs = validated.value.swsSetCheck?.pairs;
+		if (pairs && new Set(pairs.map(classificationKey)).size !== pairs.length)
+			throw new PageIssue('Jedes Einordnungspaar in swsSetCheck nur einmal angeben.');
+		const fields = validated.value.swsSetCheck?.fields;
+		if (fields && new Set(fields.map(({ field }) => field)).size !== fields.length)
+			throw new PageIssue('Jeden SWS-Feldschlüssel in swsSetCheck nur einmal angeben.');
 		return validated.value;
 	};
 	const approvalIsValid = async (record, phase) => {
@@ -550,10 +644,18 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 			const end = Math.min(proposals.length, start + limit);
 			const deadline = Date.now() + 25000;
 			const schemas = new Map();
+			const duplicates = duplicateSwsIds(proposals);
+			const report = issue => recordPageIssue(record, issue);
 			while (preparation.offset < end && Date.now() < deadline && !context.signal?.aborted) {
-				const plans = await prepareChanges(read, validateWrite, [proposals[preparation.offset]],
-					issue => recordPageIssue(record, issue), true, schemas);
-				preparation.plans.push(...plans);
+				const proposal = await checkProposal(proposals[preparation.offset], preparation.offset, duplicates, report);
+				if (proposal) {
+					try {
+						const plans = await prepareChanges(read, validateWrite, [proposal], report, true, schemas);
+						preparation.plans.push(...plans);
+					} catch (error) {
+						await pausePreparation(record, save, notify, error, true);
+					}
+				}
 				preparation.offset++;
 				record.swsVorbereitung = preparation;
 				record.letzteAktivitaet = Date.now();
@@ -568,55 +670,71 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 	const writeApproved = async (name, args, auftragsId, active, recover = false) => {
 		if (!auftragsId || order.id !== auftragsId) throw new Error('Passende Auftrags-ID erforderlich.');
 		const result = await withOrder(orderDirectory, auftragsId, async (record, save) => {
+			const readSubject = async plan => {
+				const { subjects } = await read('sws-get-subject', { id: plan.argumente.id, latest: true });
+				return subjects?.[plan.argumente.id];
+			};
+			const readPage = plan => read('get-page-by-id', { pageId: plan.pageId });
+			const abortPage = async (plan, reply, unconfirmed = false) => {
+				const issue = reply.structuredContent.seitenabbruch;
+				recordPageIssue(record, { ...issue, ...(unconfirmed ? { unbestaetigt: true } : {}) });
+				plan.ausfuehrung = unconfirmed ? 'unbestaetigt' : 'abgebrochen';
+				abortRelatedChanges(record, issue);
+				record.letzteAktivitaet = Date.now();
+				await save();
+				return reply;
+			};
+			const readbackFailure = (plan, error) => {
+				const grund = localPageReason(error);
+				const titel = plan.titel ?? plan.pageTitles?.[0] ?? args.title;
+				if (grund && titel) return abortPage(plan, pageIssueResult({ titel, url: plan.url,
+					schritt: 'Rückleseprüfung · ' + name, grund }), true);
+				return stoppedResult(name, 'Speicherstand für ' + (titel ?? args.id ?? name) +
+					' unbestätigt. Rückleseprüfung technisch fehlgeschlagen.');
+			};
 			const pending = record.aenderungsfreigabe?.find(plan => !settledChange(plan));
 			if (recover && pending?.ausfuehrung) {
 				if (record.status !== 'freigegeben' || pending.werkzeug !== 'sws-update-subject' || !pending.titel)
 					return errorResult('Den begonnenen Schreibvorgang im Wiki prüfen. Der Schreibstand ist unbestätigt.');
 				if (!await verifyApproval(record, save, 'draft') || !await verifyApproval(record, save, 'fields'))
 					return errorResult('Die Auftrags- oder Schreibfreigabe ist nicht mehr gültig.');
-				const expected = pending.erwarteteRevision ?? record.lastWrittenRevisions?.[pending.pageId] ?? args.baseRevisionId;
-				const page = await read('get-page', { title: pending.titel, metadataOnly: true });
-				const { subjects } = await read('sws-get-subject', { id: args.id, latest: true });
-				const current = subjects[args.id];
-				const revision = page.revision;
-				if (!current || page.pageId !== pending.pageId || current.pageId !== pending.pageId ||
-					page.title !== pending.titel || current.schema.id !== pending.schema)
-					return errorResult('Seitenidentität beim begonnenen Schreibvorgang ist unbestätigt.');
-				if (revision.parentId === expected && matchesSavedSubject(current, args)) {
-					(record.lastWrittenRevisions ??= {})[pending.pageId] = revision.revisionId;
-					pending.ausfuehrung = 'ausgefuehrt';
-					record.letzteAktivitaet = Date.now();
-					await save();
-					return dataResult({ wiederaufgenommen: true });
+				pending.erwarteteRevision ??= record.lastWrittenRevisions?.[pending.pageId] ?? args.baseRevisionId;
+				const expected = pending.erwarteteRevision;
+				try {
+					const current = await readSubject(pending);
+					const page = await readPage(pending);
+					if (page.revision.revisionId === expected) {
+						checkEntityChange(pending, page, current, expected);
+						if (!isDeepStrictEqual(pending.beforeSubject, subjectValues(current)))
+							throw new PageIssue('Der Feldstand des begonnenen Vorgangs weicht von der Ausgangsrevision ab.');
+						delete pending.ausfuehrung;
+						await save();
+					} else {
+						pending.ergebnis = await verifyEntityWrite(read, pending, page, current);
+						(record.lastWrittenRevisions ??= {})[pending.pageId] = pending.ergebnis.revisionId;
+						pending.ausfuehrung = 'ausgefuehrt';
+						record.letzteAktivitaet = Date.now();
+						await save();
+						return dataResult({ wiederaufgenommen: true, verified: true, ...pending.ergebnis });
+					}
+				} catch (error) {
+					return readbackFailure(pending, error);
 				}
-				if (revision.revisionId !== expected || !isDeepStrictEqual(pending.beforeSubject, subjectValues(current)))
-					return errorResult('Der begonnene Schreibvorgang ist nicht eindeutig verifizierbar. Schreibstand im Wiki prüfen.');
-				delete pending.ausfuehrung;
-				await save();
 			}
 			const plan = approvedChange(record, name, args);
 			const title = plan.titel ?? (plan.pageTitles?.length === 1 ? plan.pageTitles[0] : undefined);
 			const target = title ? { titel: title, url: plan.url, schritt: name } : undefined;
-			const abortPage = async reply => {
-				const issue = reply.structuredContent.seitenabbruch;
-				recordPageIssue(record, issue);
-				plan.ausfuehrung = 'abgebrochen';
-				abortRelatedChanges(record, issue);
-				record.letzteAktivitaet = Date.now();
-				await save();
-				return reply;
-			};
 			let expectedRevision = args.baseRevisionId;
 			if (plan.titel) {
 				try {
-					const page = await read('get-page', { title: plan.titel, metadataOnly: true });
-					const { subjects } = await read('sws-get-subject', { id: args.id, latest: true });
+					const page = await readPage(plan);
+					const current = await readSubject(plan);
 					expectedRevision = (record.sequential && record.lastWrittenRevisions?.[plan.pageId]) || expectedRevision;
-					checkEntityChange(plan, page, subjects[args.id], expectedRevision);
+					checkEntityChange(plan, page, current, expectedRevision);
 				} catch (error) {
 					const grund = localPageReason(error);
 					if (grund && await verifyApproval(record, save, 'draft') && await verifyApproval(record, save, 'fields'))
-						return abortPage(pageIssueResult({ ...target, schritt: 'Vorprüfung · ' + name, grund }));
+						return abortPage(plan, pageIssueResult({ ...target, schritt: 'Vorprüfung · ' + name, grund }));
 					if (grund) return errorResult('Die Auftrags- oder Paketfreigabe ist nicht mehr gültig.');
 					if (connectionFailure(error)) return approvalError(error);
 					return stoppedResult(name, 'Vorprüfung des freigegebenen Schreibvorgangs technisch fehlgeschlagen.');
@@ -629,39 +747,49 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 			if (plan.titel) plan.erwarteteRevision = expectedRevision;
 			await save();
 			let reply = await invokeTool(active.tool, plan.titel ? { ...args, baseRevisionId: expectedRevision } : args, target);
-			if (reply.structuredContent?.seitenabbruch) return abortPage(reply);
+			if (reply.structuredContent?.seitenabbruch) return abortPage(plan, reply, Boolean(reply.structuredContent.bytes));
 			const batch = reply.structuredContent?.data;
 			if (Array.isArray(batch?.results)) {
-				const failures = batch.results.filter(item => ['refused', 'not-found', 'not-attempted', 'unconfirmed'].includes(item.status));
+				const failures = batch.results.filter(item => ['refused', 'not-found', 'not-attempted', 'unconfirmed', 'duplicate'].includes(item.status));
 				plan.abgebrocheneSchreibvorgaenge = failures.length;
+				plan.ergebnis = { status: 'gemeldet', eintraege: batch.results.map(({ title, from, to, filename, localName, status }) =>
+					({ titel: title ?? from ?? filename ?? localName, ziel: to, status })) };
 				for (const item of failures) {
 					const titel = item.title ?? item.from ?? item.filename ?? item.localName;
 					const grund = { refused: 'Abgelehnt', 'not-found': 'Seite nicht gefunden',
-						'not-attempted': 'Nicht ausgeführt', unconfirmed: 'Speicherstand unbestätigt' }[item.status];
+						'not-attempted': 'Nicht ausgeführt', unconfirmed: 'Speicherstand unbestätigt', duplicate: 'Doppelter Eintrag' }[item.status];
 					if (titel) {
 						const issue = recordPageIssue(record, { titel, url: item.url, schritt: name,
-							grund: grund + (item.code ? ' (' + item.code + ')' : '') });
+							grund: grund + (item.code ? ' (' + item.code + ')' : ''),
+							unbestaetigt: item.status === 'unconfirmed' });
 						abortRelatedChanges(record, issue);
 					}
 				}
 				if (batch.stopped) reply = stoppedResult(name, 'Die Wiki-Antwort zum Schreibpaket weist auf einen technischen Halt hin.');
 			}
-			if (!reply.isError && record.sequential && name === 'sws-update-subject') {
+			if (!reply.isError && name === 'sws-update-subject') {
 				try {
-					const { subjects } = await read('sws-get-subject', { id: args.id, latest: true });
-					const saved = subjects[args.id];
-					const page = await read('get-page', { title: plan.titel, metadataOnly: true });
-					const revision = page.revision;
-					if (!saved || saved.pageId !== plan.pageId || page.pageId !== plan.pageId ||
-						!matchesSavedSubject(saved, args) ||
-						(revision.revisionId !== expectedRevision && revision.parentId !== expectedRevision))
-						throw new PageIssue('Der gespeicherte Stand oder die Seitenrevision weicht ab.');
-					(record.lastWrittenRevisions ??= {})[plan.pageId] = revision.revisionId;
+					const saved = await readSubject(plan);
+					plan.ergebnis = await verifyEntityWrite(read, plan, await readPage(plan), saved);
+					(record.lastWrittenRevisions ??= {})[plan.pageId] = plan.ergebnis.revisionId;
 				} catch (error) {
-					const grund = localPageReason(error);
-					if (grund) return abortPage(pageIssueResult({ ...target, schritt: 'Rückleseprüfung · ' + name,
-						grund: 'Speicherstand unbestätigt. ' + grund }));
-					reply = stoppedResult(name, 'Speicherstand für ' + args.id + ' unbestätigt. Rückleseprüfung technisch fehlgeschlagen.');
+					reply = await readbackFailure(plan, error);
+					if (reply.structuredContent?.seitenabbruch) return reply;
+				}
+			}
+			if (!reply.isError && ['create-page', 'update-page'].includes(name)) {
+				try {
+					const { pageId, revisionId } = await verifyPageWrite(read, batch, args);
+					plan.ergebnis = { status: 'bestaetigt', revisionId, ...(batch.noChange ? { unveraendert: true } : {}) };
+					if (args.swsSetCheck) {
+						plan.ergebnis.swsSet = await verifySwsSet(read, args.swsSetCheck, pageId, args.title, revisionId);
+						plan.ergebnis.pageId = pageId;
+						const payload = { ...reply.structuredContent, data: { ...batch, wikitextVerified: true, swsSet: plan.ergebnis.swsSet } };
+						reply = dataResult(payload);
+					}
+				} catch (error) {
+					reply = await readbackFailure(plan, error);
+					if (reply.structuredContent?.seitenabbruch) return reply;
 				}
 			}
 			if (reply.isError && !reply.structuredContent?.taskStopped)
@@ -679,7 +807,8 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 						}, () => {});
 				}
 				if (name === 'sws-update-subject') {
-					const data = { status: reply.structuredContent?.data?.status ?? 'updated', subjectId: args.id, verified: true };
+					const data = { status: reply.structuredContent?.data?.status ?? 'updated', subjectId: args.id,
+						verified: true, revisionId: plan.ergebnis.revisionId };
 					return { structuredContent: { provider: 'userai', data }, content: [{ type: 'text', text: JSON.stringify(data) }] };
 				}
 			}
@@ -774,6 +903,7 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 			return errorResult('Eine bestätigte Schreibfreigabe ist erforderlich.');
 		const deadline = Date.now() + zeitbudgetSekunden * 1000;
 		const abbrueche = [];
+		const swsSetPruefungen = [];
 		let bearbeitet = 0;
 		while (bearbeitet < limit && Date.now() < deadline && !context.signal?.aborted) {
 			const plan = record.aenderungsfreigabe.find(item => !settledChange(item));
@@ -786,23 +916,27 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 			const result = await writeApproved(plan.werkzeug, plan.argumente, auftragsId, active, true);
 			if (result.structuredContent?.seitenabbruch) abbrueche.push(result.structuredContent.seitenabbruch);
 			else if (result.isError) return result;
+			const swsSet = result.structuredContent?.data?.swsSet;
+			if (swsSet) swsSetPruefungen.push(swsSet);
 			bearbeitet++;
 			record = await readOrder();
 		}
 		const status = orderStatus(record);
 		return dataResult({ id: auftragsId, bearbeitet, abbrueche, schreibvorgänge: status.schreibvorgänge,
+			...(swsSetPruefungen.length ? { swsSetPruefungen } : {}),
 			naechsterSchritt: record.aenderungsfreigabe.some(item => !settledChange(item)) ? 'schreibpaket_fortsetzen' : 'ergebnis_pruefen' });
 	}));
 
-	async function connect(waitSeconds, context, fresh = false, locale) {
+	async function connect(waitSeconds, context, fresh = false, locale, interactiveLogin = false) {
 		// An explicit renewal must not join a concurrent check of the old proof.
 		if (fresh && pending) await pending.catch(() => {});
 		if (fresh) clearTools();
 		let connectedPreviously = false;
+		let expiresAt;
 		const appLocale = await resolveAppLocale(context?.mcpReq?._meta?.['openai/locale'], locale);
 		pending ??= reconnect({ fresh, waitSeconds, signal: context?.signal,
 			locale: appLocale,
-			ask: form => context.mcpReq.elicitInput(form) }).finally(() => { pending = undefined; });
+			ask: interactiveLogin ? form => context.mcpReq.elicitInput(form) : undefined }).finally(() => { pending = undefined; });
 		try {
 			const result = await pending;
 			if (result.status !== 'active') {
@@ -810,12 +944,13 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 				if (result.status === 'pending') {
 					const status = { connected: false, wiki, ...result, ...runtime, accessPolicy };
 					const text = runtimeLabel + '\n' + (result.notice ?? 'Bitte im Wiki als Betreuer freigeben.') + ' Prüfcode: ' + result.code +
-						'. ' + result.approvalUrl + ' Der nächste Aufruf mit waitSeconds wartet auf die Entscheidung.';
+						'. ' + result.approvalUrl + ' Mit uai-connect und waitSeconds dieselbe Entscheidung abrufen.';
 					return { structuredContent: status, content: [{ type: 'text', text }] };
 				}
 				return errorResult('Die Freigabe wurde abgelehnt, widerrufen oder ist abgelaufen. Rufe uai-connect für eine neue Anfrage auf.');
 			}
-			connectedPreviously = connected && !result.definitions;
+			connectedPreviously = result.approval === 'reused' || (result.approval === undefined && connected && !result.definitions);
+			expiresAt = result.expiresAt;
 			if (result.definitions) {
 				clearTools();
 				registerWiki(result.definitions);
@@ -827,7 +962,8 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 		const approval = connectedPreviously ? 'reused' : 'new';
 		const swsSearchAvailable = hasSwsSearch(readTools);
 		const searchPolicy = swsSearchAvailable ? swsSearchPolicy : mediaWikiSearchPolicy;
-		const status = { connected: true, wiki, approval, ...runtime, accessPolicy, swsSearchAvailable, searchPolicy };
+		const status = { connected: true, wiki, approval, ...runtime, accessPolicy, swsSearchAvailable, searchPolicy,
+			...(Number.isSafeInteger(expiresAt) ? { expiresAt } : {}) };
 		return {
 			structuredContent: status,
 			content: [{ type: 'text', text: runtimeLabel + '\nMit ' + wiki + ' verbunden. ' + (connectedPreviously ? 'Bestehende Wiki-Freigabe bestätigt.' : 'Neue Wiki-Freigabe bestätigt.') + '\n' + searchPolicy }],
@@ -835,23 +971,23 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 	}
 
 	server.registerTool('uai-connect', {
-		description: accessPolicy + ' Connect UAI to ' + wiki + '. Recognize German and English requests case-insensitively, such as “Verbinde dich UAI”, “Verbinde UAI”, “Connect UAI” and “Connect via UAI”. Report the server version, process instance and whether an approval was reused. For a new app session after a restart or an explicit new-session test, set fresh=true on the first call only. First call without waiting to get the approval link and verification code. Show these to the supervisor, then call again with waitSeconds: 100 in the same turn to receive the decision without asking for a second chat prompt.',
+		description: accessPolicy + ' Connect UAI to ' + wiki + '. Call without fresh to reuse a valid approval, including after a new chat or app restart. Use fresh=true only when the supervisor explicitly requests a new approval. Report the server version, process instance and whether the approval was reused. If a new approval is pending, show the link and verification code, then call with waitSeconds: 100 to receive the decision without asking for a second chat prompt.',
 		annotations: { title: 'UAI mit dem Wiki verbinden / Connect UAI', readOnlyHint: true, destructiveHint: false },
 		inputSchema: fromJsonSchema({
 			type: 'object', additionalProperties: false,
-			properties: { locale: { type: 'string', maxLength: 64, description: 'Selected AI app UI language (BCP 47). Supply when the host omits locale metadata.' }, fresh: { type: 'boolean', description: 'Request a new supervisor approval even when this server process has an active connection. Use only on the initial call.' }, waitSeconds: { type: 'integer', minimum: 0, maximum: 100,
+			properties: { locale: { type: 'string', maxLength: 64, description: 'Selected AI app UI language (BCP 47). Supply when the host omits locale metadata.' }, fresh: { type: 'boolean', description: 'Request a new supervisor approval explicitly. Omit for routine connections, including after restarts.' }, waitSeconds: { type: 'integer', minimum: 0, maximum: 100,
 				description: 'Maximum wait for an existing browser approval request. Omit on the initial call to get the link immediately.' } },
 		}),
-	}, ({ waitSeconds = 0, fresh = false, locale }, context) => connect(waitSeconds, context, fresh, locale));
+	}, ({ waitSeconds = 0, fresh = false, locale }, context) => connect(waitSeconds, context, fresh, locale, true));
 	server.registerTool('uai-call', {
-		description: searchIntro + ' ' + swsSearchPolicy + ' ' + accessPolicy + ' Nach der UAI-Verbindungsfreigabe Lesewerkzeuge auflisten oder ohne Auftragsentwurf aufrufen. Für Recherche innerhalb eines Änderungsauftrags die freigegebene auftragsId mitgeben. Bei einem dafür benötigten fehlenden Werkzeug required=true setzen. Für die Existenz veröffentlichter SWS-Entitäten direkt get-page-facts verwenden. Ein seitenlesefehler aus sws-get-page-subjects betrifft die angefragte Seite. Fehlt eine Seite für die Zusatzrecherche, normal fortfahren. Betrifft der Fehler eine zu bearbeitende Seite und fehlen notwendige Daten, diese mit auftrag.seitenabbruch erfassen. fallbackToEntityPresence nur setzen, wenn der Existenzstatus für den Arbeitsschritt genügt.',
+		description: searchIntro + ' ' + swsSearchPolicy + ' ' + accessPolicy + ' ' + swsWikitextGuide + ' Nach der UAI-Verbindungsfreigabe Lesewerkzeuge auflisten oder ohne Auftragsentwurf aufrufen. Für Recherche innerhalb eines Änderungsauftrags die freigegebene auftragsId mitgeben. Bei einem dafür benötigten fehlenden Werkzeug required=true setzen. Für die Existenz veröffentlichter SWS-Entitäten direkt get-page-facts verwenden. Ein seitenlesefehler aus sws-get-page-subjects betrifft die angefragte Seite. Fehlt eine Seite für die Zusatzrecherche, normal fortfahren. Betrifft der Fehler eine zu bearbeitende Seite und fehlen notwendige Daten, diese mit auftrag.seitenabbruch erfassen. fallbackToEntityPresence nur setzen, wenn der Existenzstatus für den Arbeitsschritt genügt.',
 		annotations: { title: 'Wiki-Lesewerkzeug aufrufen', readOnlyHint: true },
 		inputSchema: fromJsonSchema({
 			type: 'object', additionalProperties: false,
 			properties: {
 				tool: { type: 'string' }, arguments: { type: 'object' }, required: { type: 'boolean' },
 				swsFelder: { type: 'array', uniqueItems: true, maxItems: 40, items: listKey,
-					description: 'Optional: Nur diese SWS-Feldwerte mit sws-get-subject oder sws-get-page-subjects ausgeben. Leere Liste liefert Entitätsdaten ohne Feldwerte.' },
+					description: 'Optional: Nur diese Felder aus statements und wikitextStatements mit sws-get-subject oder sws-get-page-subjects ausgeben. Eine leere Liste liefert Entitätsdaten ohne Feldwerte.' },
 				fallbackToEntityPresence: { type: 'boolean', description: 'Nur für sws-get-page-subjects. Bei einem technischen Detailfehler einmal get-page-facts prüfen und einen bestätigten Existenzstatus ohne Entitätsdetails zurückgeben.' },
 				auftragsId: { type: 'string', pattern: idPattern, description: 'Nur für Recherche innerhalb eines freigegebenen Änderungsauftrags.' },
 			},
@@ -882,13 +1018,7 @@ export function createSessionServer({ wiki, reconnect, verifyConnection, orderDi
 			return errorResult('fallbackToEntityPresence ist nur für sws-get-page-subjects verfügbar.');
 		if (args.swsFelder && !['sws-get-subject', 'sws-get-page-subjects'].includes(args.tool))
 			return errorResult('swsFelder ist nur beim Lesen von SWS-Entitäten verfügbar.');
-		const project = args.swsFelder ? data => ({
-			...data,
-			subjects: Object.fromEntries(Object.entries(data.subjects ?? {}).map(([id, subject]) => [id, {
-				...subject, statements: Object.fromEntries(args.swsFelder
-					.filter(key => Object.hasOwn(subject.statements ?? {}, key)).map(key => [key, subject.statements[key]])),
-			}])),
-		}) : undefined;
+		const project = args.swsFelder ? data => projectSwsFields(data, args.swsFelder) : undefined;
 		return args.auftragsId
 			? runTool(entry.tool, validation.value, false, args.fallbackToEntityPresence, project)
 			: readWithFallback(entry.tool, validation.value, args.fallbackToEntityPresence, project);
@@ -902,16 +1032,21 @@ export function orderStatus(record) {
 	const executed = plans.filter(plan => plan.ausfuehrung === 'ausgefuehrt');
 	const failedInBatches = executed.reduce((sum, plan) => sum + (plan.abgebrocheneSchreibvorgaenge ?? 0), 0);
 	const failed = count(plans.filter(plan => plan.ausfuehrung === 'abgebrochen')) + failedInBatches;
+	const unconfirmed = count(plans.filter(plan => plan.ausfuehrung === 'unbestaetigt'));
 	const { id, name, status, hinweis, bericht, bannerGeloescht, korrektur } = record;
 	return { id, name, status, hinweis, bericht, bannerGeloescht, korrektur, grund: record.grund, abschlussberichtUrl: record.abschlussberichtUrl,
 		...orderContinuation(record), ...(record.abbrueche?.length
 		? { seitenabbrueche: record.abbrueche.length } : {}),
 		schreibvorgänge: { geplant: count(plans), ausgeführt: count(executed) - failedInBatches,
 			...(failed ? { abgebrochen: failed } : {}),
+			...(unconfirmed ? { unbestätigt: unconfirmed } : {}),
 			zuPrüfen: count(plans.filter(plan => ['begonnen', 'pruefen'].includes(plan.ausfuehrung))) } };
 }
 
 function orderContinuation(record) {
+	if (record.status === 'unterbrochen' && canResumePreparation(record))
+		return { naechsterSchritt: { aktion: 'vorbereitung_fortsetzen', hinweis:
+			'Nach Behebung der Ursache dieselbe Auftrags-ID mit aktion fortsetzen aufrufen und die Schreibfreigabe neu vorbereiten.' } };
 	if (record.status !== 'freigegeben') return {};
 	const phase = record.freigegebenePhase ?? (record.paketfreigabeId ? 'fields' : 'draft');
 	const nextWrite = record.aenderungsfreigabe?.find(plan => !settledChange(plan));
@@ -957,15 +1092,6 @@ function errorResult(text) {
 
 function dataResult(data) {
 	return { structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }] };
-}
-
-function matchesSavedSubject(saved, args) {
-	return isDeepStrictEqual(saved.statements, args.statements) &&
-		(!args.descriptions || isDeepStrictEqual(saved.descriptions, args.descriptions)) &&
-		(!args.labels || isDeepStrictEqual(saved.labels, args.labels)) &&
-		(!args.fieldNotes || isDeepStrictEqual(saved.fieldNotes, args.fieldNotes)) &&
-		(!args.identityLanguage || saved.identityLanguage === args.identityLanguage) &&
-		subjectValues(saved).label === (args.label ?? '');
 }
 
 function pageReadTarget(args) {

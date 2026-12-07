@@ -101,13 +101,17 @@ final class ConnectionStore {
 			'uaip_summary' => $summary,
 			'uaip_updated' => $updated,
 		];
-		$this->db->doAtomicSection( __METHOD__, function () use ( $owner, $actor, $task, $values ): void {
+		$reviews = new OrderReviewStore( $this->db );
+		$reviews->withAccountLock( $actor, function () use ( $reviews, $owner, $actor, $task, $values ): void {
+			if ( $reviews->blockingReview( $owner, $actor, $task ) ) {
+				return;
+			}
 			$this->db->newInsertQueryBuilder()->insertInto( 'uai_progress' )
 				->row( [ 'uaip_owner' => $owner, 'uaip_actor' => $actor ] + $values )
 				->onDuplicateKeyUpdate()->uniqueIndexFields( [ 'uaip_owner', 'uaip_actor' ] )
 				->set( $values )->caller( __METHOD__ )->execute();
 			if ( in_array( $values['uaip_status'], [ 'completed', 'stopped' ], true ) ) {
-				( new OrderReviewStore( $this->db ) )->closeOrder( $owner, $actor, $task );
+				$reviews->closeOrder( $owner, $actor, $task );
 			}
 		} );
 		return $updated;

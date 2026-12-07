@@ -8,7 +8,11 @@ export const checkpointPacket = {
 	properties: {
 		liste: listKey,
 		offset: { type: 'integer', minimum: 0 },
-		eintraege: { type: 'array', minItems: 1, maxItems: 100 },
+		eintraege: { type: 'array', minItems: 1, maxItems: 100,
+			items: { anyOf: [
+				{ type: 'object', additionalProperties: true },
+				...['string', 'number', 'boolean', 'array', 'null'].map(type => ({ type })),
+			] } },
 	},
 };
 

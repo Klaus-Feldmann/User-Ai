@@ -24,6 +24,8 @@ export const swsProposalsSchema = {
 			id: { type: 'string', minLength: 1 },
 			baseRevisionId: { type: 'integer', minimum: 1 },
 			comment: { type: 'string' },
+			label: { type: 'string', description: 'Neue SWS-Benennung. Weglassen, um den bisherigen Wert zu erhalten.' },
+			beleg: { type: 'string', description: 'Beleg für die Änderung in der Schreibvorschau.' },
 			descriptions: { type: 'object', additionalProperties: { type: 'string' } },
 			felder: { type: 'object', additionalProperties: {
 				type: 'object', additionalProperties: false, required: ['propertyType', 'value'],
@@ -32,6 +34,16 @@ export const swsProposalsSchema = {
 		},
 	},
 };
+
+export function duplicateSwsIds(proposals) {
+	const seen = new Set();
+	const duplicates = new Set();
+	for (const { id } of proposals.filter(item => typeof item?.id === 'string' && item.id.trim())) {
+		if (seen.has(id)) duplicates.add(id);
+		seen.add(id);
+	}
+	return duplicates;
+}
 
 function fieldDiff(before, after) {
 	return Object.fromEntries([...new Set([...Object.keys(before), ...Object.keys(after)])]
@@ -89,15 +101,28 @@ export async function prepareChanges(read, validateWrite, changes, onPageIssue, 
 		if (!schemas.has(name)) schemas.set(name, (await read('sws-get-schema', { name })).schema);
 		return schemas.get(name);
 	};
-	if (compact && new Set(changes.map(item => item.id)).size !== changes.length)
-		throw new Error('Dieselbe Entität nur einmal pro Freigabe vorlegen.');
-	for (const entry of changes) {
+	const duplicates = duplicateSwsIds(compact ? changes : changes
+		.filter(entry => entry.werkzeug === 'sws-update-subject').map(entry => entry.argumente));
+	for (const [index, entry] of changes.entries()) {
 		const werkzeug = compact ? 'sws-update-subject' : entry.werkzeug;
-		let args = compact ? entry : await validateWrite(werkzeug, entry.argumente);
-		if (seen.some(plan => plan.werkzeug === werkzeug && (isDeepStrictEqual(plan.argumente, args) ||
-			(werkzeug === 'sws-update-subject' && plan.argumente.id === args.id)))) {
-			throw new Error('Denselben Schreibvorgang oder dieselbe Entität nur einmal pro Freigabe vorlegen.');
+		let args;
+		try {
+			args = compact ? entry : await validateWrite(werkzeug, entry.argumente);
+		} catch (error) {
+			const target = [entry.argumente.title, entry.argumente.id].find(value => typeof value === 'string' && value.trim());
+			const grund = localPageReason(error);
+			if (!onPageIssue || !grund) throw error;
+			onPageIssue({ titel: target ?? 'Vorschlag ' + (index + 1), schritt: 'Vorbereitung · ' + werkzeug, grund });
+			continue;
 		}
+		if (werkzeug === 'sws-update-subject' && duplicates.has(args.id)) {
+			const grund = 'Mehrere Vorschläge für dieselbe Entitäts-ID. Einen gemeinsamen Vorschlag vorlegen.';
+			if (!onPageIssue) throw new PageIssue(grund);
+			onPageIssue({ titel: args.id, schritt: 'Vorbereitung · ' + werkzeug, grund });
+			continue;
+		}
+		if (seen.some(plan => plan.werkzeug === werkzeug && isDeepStrictEqual(plan.argumente, args)))
+			throw new Error('Denselben Schreibvorgang nur einmal pro Freigabe vorlegen.');
 		seen.push({ werkzeug, argumente: args });
 		if (werkzeug !== 'sws-update-subject') {
 			try {
@@ -119,20 +144,39 @@ export async function prepareChanges(read, validateWrite, changes, onPageIssue, 
 			const current = subjects[args.id];
 			if (!current) throw new PageIssue('Entität nicht gefunden: ' + args.id);
 			titel = current.pageTitle;
-			const page = await read('get-page', { title: titel, metadataOnly: true });
+			const page = await read('get-page-by-id', { pageId: current.pageId });
 			url = page.url;
 			if (compact) {
-				const { id, baseRevisionId, comment, descriptions, felder } = entry;
-				if (!Object.keys(descriptions ?? {}).length && !Object.keys(felder ?? {}).length)
-					throw new PageIssue('Keine Änderung an Feldern oder Beschreibungen angegeben.');
+				const { id, baseRevisionId, comment, descriptions, felder, label } = entry;
+				if (label === undefined && !Object.keys(descriptions ?? {}).length && !Object.keys(felder ?? {}).length)
+					throw new PageIssue('Keine Änderung an Benennung, Feldern oder Beschreibungen angegeben.');
 				args = await validateWrite(werkzeug, {
 					id, baseRevisionId, ...(comment === undefined ? {} : { comment }),
-					fieldKeyVersion: current.fieldKeyVersion, label: current.label ?? '',
+					fieldKeyVersion: current.fieldKeyVersion, label: label ?? current.label ?? '',
 					statements: { ...current.statements, ...felder },
 					...(descriptions ? { descriptions: { ...current.descriptions, ...descriptions } } : {}),
 				});
 			}
-			plans.push(await prepareEntityChange(read, readSchema, werkzeug, args, current, page));
+			const plan = await prepareEntityChange(read, readSchema, werkzeug, args, current, page);
+			if (compact) {
+				const before = current.label || current.displayName || current.pageTitle;
+				plan.diff.Vorschau = {
+					Benennung: {
+						bisher: before,
+						vorgesehen: args.label || (current.label ? current.pageTitle : before),
+						beibehalten: (current.label ?? '') === args.label,
+					},
+				};
+				delete plan.diff.Identität.Bezeichnung;
+				if (plan.schema === 'S11') {
+					delete plan.diff.Felder.FK2;
+					const bisher = current.statements.FK2?.value ?? null;
+					const vorgesehen = args.statements.FK2?.value ?? null;
+					plan.diff.Vorschau.Kurzbeschreibung = { bisher, vorgesehen, beibehalten: isDeepStrictEqual(bisher, vorgesehen) };
+				}
+				if (entry.beleg) plan.diff.Vorschau.Beleg = entry.beleg;
+			}
+			plans.push(plan);
 		} catch (error) {
 			const grund = localPageReason(error);
 			if (!onPageIssue || !grund) throw error;
@@ -174,6 +218,55 @@ async function prepareEntityChange(read, readSchema, werkzeug, args, current, pa
 export function subjectValues(subject) {
 	return { statements: subject.statements, descriptions: subject.descriptions ?? {}, label: subject.label ?? '',
 		labels: subject.labels ?? {}, identityLanguage: subject.identityLanguage, fieldNotes: subject.fieldNotes ?? {} };
+}
+
+function subjectDifferences(saved, expected, before = {}) {
+	const compared = [
+		['statements', saved.statements, expected.statements],
+		['descriptions', saved.descriptions ?? {}, expected.descriptions ?? before.descriptions],
+		['labels', saved.labels ?? {}, expected.labels],
+		['fieldNotes', saved.fieldNotes ?? {}, expected.fieldNotes ?? before.fieldNotes],
+		['identityLanguage', saved.identityLanguage, expected.identityLanguage ?? before.identityLanguage],
+	];
+	return compared.flatMap(([key, actual, wanted]) => {
+		if (wanted === undefined || isDeepStrictEqual(actual, wanted)) return [];
+		if (actual && wanted && typeof actual === 'object' && typeof wanted === 'object')
+			return Object.keys(fieldDiff(actual, wanted)).map(field => key + '.' + field);
+		return [key];
+	});
+}
+
+export async function verifyPageWrite(read, saved, args) {
+	const revisionId = saved?.revisionId ?? (saved?.noChange ? args.baseRevisionId : undefined);
+	if (!Number.isSafeInteger(revisionId)) throw new PageIssue('Das Wiki hat keine gespeicherte Revision gemeldet.');
+	const { pageId, revision } = await read('get-revision', { revisionId });
+	// Mirror MediaWiki TextContent::normalizeLineEndings, including PHP rtrim's ASCII characters.
+	const expectedSource = args.source.replace(/[ \t\n\r\v\0]+$/, '').replace(/\r\n?/g, '\n');
+	if (pageId !== saved.pageId || revision?.revisionId !== revisionId ||
+		(revision.source !== args.source && revision.source !== expectedSource))
+		throw new PageIssue('Die zurückgelesene Seitenrevision oder ihr Wikitext weicht ab.');
+	return { pageId, revisionId };
+}
+
+export async function verifyEntityWrite(read, plan, page, saved) {
+	const args = plan.argumente;
+	if (!saved || saved.id !== args.id || saved.pageId !== plan.pageId || page.pageId !== plan.pageId ||
+		page.title !== plan.titel || saved.schema?.id !== plan.schema)
+		throw new PageIssue('Seite, Entität oder Schema weicht von der Freigabe ab.');
+	const differences = subjectDifferences(saved, args, plan.beforeSubject);
+	if ((saved.label ?? '') !== (args.label ?? '')) differences.push('label');
+	for (const expected of args.dependentSubjects ?? []) {
+		const { subjects } = await read('sws-get-subject', { id: expected.id, latest: true });
+		const child = subjects?.[expected.id];
+		if (!child || child.pageId !== plan.pageId) differences.push('dependentSubjects.' + expected.id);
+		else differences.push(...subjectDifferences(child, expected).map(key => 'dependentSubjects.' + expected.id + '.' + key));
+	}
+	if (differences.length) throw new PageIssue('Abweichende Werte: ' + differences.join(', ') + '.');
+	const { revisionId, parentId } = page.revision;
+	const expectedRevision = plan.erwarteteRevision;
+	if (!Number.isSafeInteger(revisionId) || (revisionId !== expectedRevision && parentId !== expectedRevision))
+		throw new PageIssue('Die zurückgelesene Revision folgt nicht auf die freigegebene Ausgangsrevision.');
+	return { status: 'bestaetigt', revisionId, ...(revisionId === expectedRevision ? { unveraendert: true } : {}) };
 }
 
 export function checkEntityChange(plan, page, current, expectedRevision = plan.argumente.baseRevisionId) {

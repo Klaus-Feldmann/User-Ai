@@ -1,11 +1,13 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { bannerText, draftText, fieldReviewText } from './auftrag.mjs';
 import { checkOrderLimits, maxReviewBytes, prepareChanges } from './order-changes.mjs';
-import { prepare, withOrder } from './template-order.mjs';
-import { abortRelatedChanges, excludeAbortedPages, formatPageIssues, pageAlreadyAborted, recordPageIssue, settledChange } from './page-issues.mjs';
+import { idPattern, prepare, withOrder } from './template-order.mjs';
+import { abortRelatedChanges, excludeAbortedPages, pageAlreadyAborted, recordPageIssue, settledChange } from './page-issues.mjs';
+import { formatOrderReport } from './order-report.mjs';
+import { verifySwsSet } from './sws-wikitext.mjs';
 
 export async function beginOrderWork(record, save, notify, summary) {
 	if (record.arbeitsphaseBegonnen) return;
@@ -27,17 +29,57 @@ export async function noteResearchActivity(record, save, notify, now = Date.now(
 	await save();
 }
 
+export function canResumePreparation(record) {
+	return record.status === 'unterbrochen' && record.allgemein && !record.review &&
+		!record.aenderungsfreigabe?.some(plan => !settledChange(plan)) &&
+		(record.wiederaufnahme === 'vorbereitung' ||
+			(record.rechercheStand && /^Ungültige Argumente für Schreibwerkzeug: sws-update-subject(?:$| ·)/u.test(record.grund ?? '')));
+}
+
+export async function pausePreparation(record, save, notify, error, resumable) {
+	if (error.code === 'userai-connection-required' || error.cause?.code === 'userai-connection-required') throw error;
+	record.status = 'unterbrochen';
+	record.grund = bannerText(error.message);
+	if (resumable) record.wiederaufnahme = 'vorbereitung';
+	await save();
+	await notify(record.name, 'paused', record.grund);
+	throw error;
+}
+
+async function readPendingDraft(directory, path) {
+	let id;
+	try {
+		id = await readFile(path, 'utf8');
+	} catch (error) {
+		if (error.code === 'ENOENT') return;
+		throw error;
+	}
+	if (!new RegExp(idPattern).test(id)) return;
+	const record = JSON.parse(await readFile(join(directory, id + '.json'), 'utf8'));
+	if (record.review?.phase === 'draft' &&
+		(!record.review.expiresAt || record.review.expiresAt * 1000 > Date.now())) return id;
+}
+
 export async function wikiAuftrag(args, services) {
-	const { directory, allocate, notify, read, clearReport, review, validateWrite, validateProposals, verifyApproval } = services;
-	const changes = args.aenderungen ?? args.swsVorschlaege;
+	const { directory, allocate, notify, read, clearReport, review, validateWrite, validateProposals, checkInlineProposals, verifyApproval, rememberOrder } = services;
+	let changes = args.aenderungen ?? args.swsVorschlaege;
 	if (args.aenderungen && args.swsVorschlaege) throw new Error('Nur eine Form der Änderungsliste pro Aufruf angeben.');
 	if (!directory) throw new Error('Der Auftragsspeicher ist nicht eingerichtet.');
 	if (!args.id) {
 		const entwurf = args.entwurf?.trim();
-		if (!entwurf || args.aktion || args.bericht || changes || args.seitenabbruch || args.waitSeconds !== undefined)
+		if (!entwurf || args.aktion || args.bericht || args.ausgesparteListe !== undefined || changes || args.seitenabbruch || args.waitSeconds !== undefined)
 			throw new Error('Vollständigen Auftragsentwurf vorlegen.');
 		if (args.feldAenderung && (args.vorlagenauftrag || args.vorlagen || !Object.hasOwn(args.feldAenderung, 'value')))
 			throw new Error('Einzelfeldauftrag mit Feldwert separat von einer Vorlagenanreicherung vorlegen.');
+		await mkdir(directory, { recursive: true, mode: 0o700 });
+		// The account-wide work lock also covers draft allocation across MCP processes.
+		const draftKey = createHash('sha256').update(JSON.stringify([
+			entwurf, args.begruendungDerAbweichung?.trim(), Boolean(args.vorlagenauftrag || args.vorlagen),
+			args.vorlagen, args.feldAenderung,
+		])).digest('hex');
+		const draftPath = join(directory, '.draft-' + draftKey);
+		const existing = await readPendingDraft(directory, draftPath);
+		if (existing) return wikiAuftrag({ id: existing }, services);
 		const { number, user } = await allocate();
 		const record = {
 			id: randomUUID(), name: user + ' · Auftrag ' + number, entwurf,
@@ -50,8 +92,11 @@ export async function wikiAuftrag(args, services) {
 			...(args.feldAenderung ? { feldAenderung: args.feldAenderung } : {}),
 			review: { id: randomUUID(), phase: 'draft' },
 		};
-		await mkdir(directory, { recursive: true, mode: 0o700 });
 		await writeFile(join(directory, record.id + '.json'), JSON.stringify(record), { flag: 'wx', mode: 0o600 });
+		const draftTemporary = draftPath + '.' + record.id;
+		await writeFile(draftTemporary, record.id, { flag: 'wx', mode: 0o600 });
+		await rename(draftTemporary, draftPath);
+		await rememberOrder?.(record.id);
 		try {
 			return await wikiAuftrag({ id: record.id }, services);
 		} catch (error) {
@@ -62,7 +107,7 @@ export async function wikiAuftrag(args, services) {
 		(args.waitSeconds !== undefined && (args.aktion || args.vorlagen || changes || args.bericht)) ||
 		(args.vorlagen && (changes || args.aktion || args.bericht)) ||
 		(changes && (args.aktion || args.bericht)) ||
-		(args.bericht && args.aktion !== 'abschliessen') ||
+		((args.bericht || args.ausgesparteListe !== undefined) && args.aktion !== 'abschliessen') ||
 		(args.seitenabbruch && (args.aktion || args.bericht || args.vorlagen || changes || args.waitSeconds !== undefined))) {
 		throw new Error('Auftragsentscheidung separat abrufen.');
 	}
@@ -79,16 +124,12 @@ export async function wikiAuftrag(args, services) {
 			await save();
 			try {
 				const report = issue => recordPageIssue(record, issue);
+				const entries = compact && !prepared ? await checkInlineProposals(selection, report) : selection;
 				record.candidates = prepared ?? (allgemein
-					? await prepareChanges(read, validateWrite, selection, report, compact)
+					? await prepareChanges(read, validateWrite, entries, report, compact)
 					: await prepare(read, selection, report));
 			} catch (error) {
-				if (error.code === 'userai-connection-required' || error.cause?.code === 'userai-connection-required') throw error;
-				record.status = 'unterbrochen';
-				record.grund = bannerText(error.message);
-				await save();
-				await notify(record.name, 'paused', bannerText(error.message));
-				throw error;
+				await pausePreparation(record, save, notify, error, allgemein);
 			}
 			if (allgemein) {
 				record.candidates = excludeAbortedPages(record, record.candidates);
@@ -110,8 +151,11 @@ export async function wikiAuftrag(args, services) {
 
 		if (args.aktion !== 'anhalten' && ['freigegeben', 'feldfreigabe-ausstehend'].includes(record.status) &&
 			!await verifyApproval(record, save, 'draft')) return record;
-		if (record.review && ((args.aktion && args.aktion !== 'anhalten') || args.vorlagen || changes || args.seitenabbruch))
-			throw new Error('Offene Entscheidung im Wiki treffen und unter derselben ID abrufen.');
+		// Treat another request during review as a status read. The pending proposal stays immutable.
+		if (record.review && args.aktion !== 'anhalten') {
+			args = { id: args.id };
+			changes = undefined;
+		}
 		if (changes) {
 			if (record.status !== 'freigegeben' || !record.allgemein)
 				throw new Error('Kein offener Auftrag für diese Änderungsliste.');
@@ -137,6 +181,18 @@ export async function wikiAuftrag(args, services) {
 			if (record.status !== 'freigegeben' || !record.vorlagenauftrag || record.targets)
 				throw new Error('Kein offener Vorlagenauftrag für diese Auswahl.');
 			await fields(args.vorlagen);
+		} else if (args.aktion === 'fortsetzen') {
+			if (!canResumePreparation(record))
+				throw new Error('Nur eine vor der Schreibfreigabe unterbrochene Vorbereitung kann fortgesetzt werden.');
+			if (!await verifyApproval(record, save, 'draft')) return record;
+			await notify(record.name, 'running', 'Auftrag wird am gespeicherten Stand fortgesetzt. Änderungen erneut zur Schreibfreigabe vorbereiten.');
+			record.status = 'freigegeben';
+			record.freigegebenePhase = 'draft';
+			delete record.grund;
+			delete record.hinweis;
+			delete record.wiederaufnahme;
+			delete record.candidates;
+			await save();
 		} else if (args.aktion === 'anhalten') {
 			if (!['ausstehend', 'freigegeben', 'feldfreigabe-ausstehend', 'unterbrochen'].includes(record.status))
 				throw new Error('Der Auftrag kann in diesem Status nicht angehalten werden.');
@@ -148,20 +204,30 @@ export async function wikiAuftrag(args, services) {
 			delete record.selection;
 			await save();
 		} else if (args.aktion === 'abschliessen') {
+			if (['abgeschlossen', 'geprüft'].includes(record.status) && record.abschlussberichtUrl) return record;
 			if (record.status !== 'freigegeben' || !args.bericht?.trim() || Buffer.byteLength(args.bericht) > 480)
 				throw new Error('Zum Abschluss einen kurzen Bericht für einen freigegebenen Auftrag angeben.');
 			if (record.sequential && record.aenderungsfreigabe?.some(plan => !settledChange(plan)))
 				throw new Error('Offene Schreibvorgänge zuerst abschließen oder den Auftrag anhalten.');
+			// Give already queued SWS processing another chance to finish without writing the page again.
+			const deadline = Date.now() + 5000;
+			const plans = [...(record.bearbeiteteFreigaben ?? []).flat(), ...(record.aenderungsfreigabe ?? [])];
+			for (const plan of plans) {
+				if (Date.now() >= deadline) break;
+				const check = plan.argumente?.swsSetCheck;
+				if (check && plan.ergebnis?.swsSet?.status === 'unbestaetigt') {
+					plan.ergebnis.swsSet = await verifySwsSet(read, check, plan.ergebnis.pageId, plan.argumente.title, plan.ergebnis.revisionId);
+				}
+			}
 			record.bericht = args.bericht.trim();
-			const details = formatPageIssues(record.abbrueche);
-			record.abschlussbericht = details ? record.bericht + '\n\nAbgebrochene Seiten\n' + details : record.bericht;
+			record.abschlussbericht = formatOrderReport(record, record.bericht, args.ausgesparteListe);
 			if (Buffer.byteLength(record.abschlussbericht) > maxReviewBytes)
 				throw new Error('Der Abschlussbericht überschreitet 2 MiB.');
 			record.reportToken = randomUUID();
 			record.reportNotificationPending = true;
 			await start('report', 'abgeschlossen');
 		} else if (args.aktion === 'pruefen') {
-			if (record.status === 'geprüft' && record.abschlussberichtUrl) return record;
+			if (record.abschlussberichtUrl) return record;
 			if (!['abgeschlossen', 'geprüft'].includes(record.status) || !record.bericht)
 				throw new Error('Der Auftrag hat keinen Abschlussbericht.');
 			await start('report', record.status);
@@ -170,15 +236,27 @@ export async function wikiAuftrag(args, services) {
 
 		const publish = async () => {
 			const phase = record.review.phase;
+			const text = phase === 'draft' ? draftText(record) :
+				phase === 'fields' ? fieldReviewText(record, record.candidates) : record.abschlussbericht ?? record.bericht;
+			const reply = await review.create(record.review.id, record.name, phase, text,
+				phase === 'draft' ? record.begruendungDerAbweichung : undefined);
+			if (reply.status === 'blocked') {
+				delete record.review;
+				delete record.candidates;
+				delete record.selection;
+				delete record.reportNotificationPending;
+				record.status = phase === 'draft' ? 'gestoppt' : 'unterbrochen';
+				record.grund = reply.task + ' hat bereits eine offene Auftragsprüfung im Wiki.';
+				await save();
+				throw Object.assign(new Error(record.grund), {
+					code: 'userai-order-in-progress', task: reply.task, approvalUrl: reply.approvalUrl,
+				});
+			}
 			if (phase === 'report' && record.reportNotificationPending) {
 				await notify(record.name, 'completed', record.bericht, record.reportToken);
 				delete record.reportNotificationPending;
 				await save();
 			}
-			const text = phase === 'draft' ? draftText(record) :
-				phase === 'fields' ? fieldReviewText(record, record.candidates) : record.abschlussbericht ?? record.bericht;
-			const reply = await review.create(record.review.id, record.name, phase, text,
-				phase === 'draft' ? record.begruendungDerAbweichung : undefined);
 			if (phase === 'draft' && reply.status === 'pending') {
 				await notify(record.name, 'draft', 'Der Auftragsentwurf liegt im Wiki zur Freigabe vor.', record.review.id);
 			}
