@@ -1,6 +1,6 @@
 {
   "name": "UserAI",
-	"version": "0.4.2",
+	"version": "0.4.5",
   "author": [
     "Klaus Feldmann / AufEinWort (Softwaredesign)",
     "ChatGPT/Sophos (Programmierung)"
@@ -211,6 +211,7 @@
   "url": "https://www.mediawiki.org/wiki/Extension:User_AI",
   "SpecialPages": {
     "UserAIOrderReview": "AEWI\\UserAI\\SpecialUserAIOrderReview",
+    "UserAIOrderLog": "AEWI\\UserAI\\SpecialUserAIOrderLog",
     "UserAIConnection": "AEWI\\UserAI\\SpecialUserAIConnection"
   },
   "RateLimits": {

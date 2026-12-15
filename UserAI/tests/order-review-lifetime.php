@@ -74,7 +74,9 @@ namespace {
 		public function row( array $values ): self { return $this->set( $values ); }
 		private function matches( array $row ): bool {
 			foreach ( $this->filters as $field => $value ) {
-				if ( is_int( $field ) ? !$value( $row ) : !in_array( $row[$field], (array)$value, true ) ) {
+				if ( is_int( $field ) ? !$value( $row ) :
+					!in_array( $row[$field] ?? null, is_array( $value ) ? $value : [ $value ], true )
+				) {
 					return false;
 				}
 			}
@@ -133,7 +135,8 @@ namespace {
 	}
 	check( $store->find( $pending ) === null, 'An unanswered request survived its deadline.' );
 	$store->create( $report, 1, 7, $task, 'report', 'Abschluss' );
-	check( !isset( $db->rows[$pending] ), 'An expired pending request was not cleaned up.' );
+	check( $store->find( $pending ) === null && $store->find( $pending, true )?->uaior_id === $pending,
+		'An expired request must survive only as a historical record.' );
 	check( $store->active( 1, 7, $task )?->uaior_id === $draft, 'The stop link no longer points at the draft.' );
 	check( $store->find( $package )?->uaior_status === 'approved', 'The package did not survive its original deadline.' );
 	check( $store->stop( $store->find( $package ) ), 'The package could not be revoked after its original deadline.' );

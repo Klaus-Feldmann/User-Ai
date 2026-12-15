@@ -115,6 +115,7 @@ export async function wikiAuftrag(args, services) {
 		const start = async (phase, status) => {
 			record.review = { id: randomUUID(), phase };
 			record.status = status;
+			delete record.freigabeErgebnis;
 			await save();
 		};
 		const fields = async (selection, allgemein = false, compact = false, prepared) => {
@@ -274,15 +275,17 @@ export async function wikiAuftrag(args, services) {
 		const phase = record.review.phase;
 		const approved = answer.status === 'approved' && !answer.feedback;
 		if (phase === 'fields' && answer.status === 'expired') {
-			const summary = 'Paketfreigabeanfrage abgelaufen. Änderungsliste erneut zur Freigabe vorlegen.';
-			await notify(record.name, 'approved', summary);
+			const summary = 'Zeitüberschreitung bei der Schreibfreigabe. Dieses Paket wurde nicht gestartet. Änderungen unter derselben Auftrags-ID neu zur Freigabe vorlegen.';
 			delete record.review;
+			delete record.candidates;
 			record.status = 'freigegeben';
 			record.hinweis = summary;
+			record.freigabeErgebnis = { phase, status: 'abgelaufen' };
 			delete record.arbeitsphaseBegonnen;
 			delete record.rechercheGemeldet;
 			record.freigegebenePhase = 'draft';
 			await save();
+			await notify(record.name, 'approved', summary).catch(() => {});
 			return record;
 		}
 		if (phase === 'report') {
@@ -308,6 +311,7 @@ export async function wikiAuftrag(args, services) {
 				record.aenderungsfreigabe = record.candidates;
 				delete record.lastWrittenRevisions;
 				delete record.swsVorbereitung;
+				delete record.schreibauftrag;
 			}
 			else record.targets = record.candidates;
 		}
@@ -318,8 +322,11 @@ export async function wikiAuftrag(args, services) {
 			delete record.arbeitsphaseBegonnen;
 			delete record.rechercheGemeldet;
 		} else {
-			await notify(record.name, 'stopped', bannerText(record.korrektur ||
-				(answer.status === 'expired' ? 'Freigabeanfrage abgelaufen.' : record.entwurf)));
+			const expired = answer.status === 'expired';
+			record.freigabeErgebnis = { phase, status: expired ? 'abgelaufen' : answer.feedback ? 'zurueckgestellt' : 'abgelehnt' };
+			record.grund = expired
+				? 'Zeitüberschreitung bei der Auftragsfreigabe. Der Auftrag wurde angehalten. Für einen neuen Versuch den Entwurf erneut vorlegen.'
+				: answer.feedback || (phase === 'fields' ? 'Schreibfreigabe abgelehnt. Auftrag angehalten.' : 'Auftragsfreigabe abgelehnt. Auftrag angehalten.');
 		}
 		delete record.candidates;
 		delete record.selection;
@@ -330,7 +337,7 @@ export async function wikiAuftrag(args, services) {
 			await notify(record.name, 'approved', phase === 'draft'
 				? 'Entwurf freigegeben. Die Bearbeitung hat noch nicht begonnen.'
 				: 'Schreibfreigabe erteilt. Die Speicherung hat noch nicht begonnen.').catch(() => {});
-		}
+		} else await notify(record.name, 'stopped', bannerText(record.grund)).catch(() => {});
 		if (selection) await fields(selection);
 		if (record.review) await publish();
 		return record;

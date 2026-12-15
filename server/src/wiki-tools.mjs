@@ -1,5 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
 import { swsSetCheckSchema, swsWikitextGuide } from './sws-wikitext.mjs';
 import { fileInformation, managementHandlers, managementTools } from './wiki-management.mjs';
+import { mergeSchemaFields, readSchemaRevision, schemaContentModel, schemaUpdateTool } from './sws-schema-write.mjs';
 
 const text = { type: 'string', minLength: 1 };
 const id = { type: 'integer', minimum: 1 };
@@ -441,21 +443,38 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 		return csrf;
 	}
 
-	async function edit(args, create) {
+	async function edit(args, create, schemaPageId) {
 		const username = await authorizedIdentity();
 		if (!create) {
-			const current = await action({ action: 'query', titles: args.title, prop: 'info' });
-			if (pageFrom(current).lastrevid !== args.baseRevisionId) throw wikiError('The page revision changed.', 409);
+			const target = schemaPageId === undefined ? { titles: args.title } : { pageids: schemaPageId };
+			const current = pageFrom(await action({ action: 'query', ...target, prop: 'info' }));
+			if (current.lastrevid !== args.baseRevisionId || (schemaPageId !== undefined &&
+				(current.title !== args.title || current.contentmodel !== schemaContentModel)))
+				throw wikiError('The page revision changed.', 409);
 		}
 		const csrf = await csrfToken();
 		const response = await action({
-			action: 'edit', title: args.title, text: args.source, summary: args.comment, token: csrf,
+			action: 'edit',
+			...(schemaPageId === undefined ? { title: args.title } : { pageid: schemaPageId, contentmodel: schemaContentModel }),
+			text: args.source, summary: args.comment, token: csrf,
 			assert: 'user', assertuser: username,
 			...(create ? { createonly: 1, contentmodel: 'wikitext' } : { nocreate: 1, baserevid: args.baseRevisionId }),
 		});
 		if (response.edit?.result !== 'Success') throw wikiError('The wiki did not report a successful edit.', 502);
 		const saved = response.edit;
 		return { title: saved.title, pageId: saved.pageid, revisionId: saved.newrevid, noChange: Object.hasOwn(saved, 'nochange') };
+	}
+
+	async function updateSchema(args) {
+		if (!Number.isSafeInteger(args.schemaPageId)) throw wikiError('A reviewed schema page is required.', 409);
+		const page = await readPage({ pageId: args.schemaPageId, followRedirects: false });
+		if (page.title !== args.title || page.revision.revisionId !== args.baseRevisionId)
+			throw wikiError('The schema revision changed.', 409);
+		const current = readSchemaRevision(page.revision);
+		const updated = mergeSchemaFields(current, args.propertyDefinitions);
+		if (isDeepStrictEqual(current, updated))
+			return { title: page.title, pageId: page.pageId, revisionId: args.baseRevisionId, noChange: true };
+		return edit({ ...args, source: JSON.stringify(updated) }, false, args.schemaPageId);
 	}
 
 	async function deletePages({ titles, reason }) {
@@ -521,10 +540,10 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 
 	const authenticated = async () => ({ assert: 'user', assertuser: await authorizedIdentity(), token: await csrfToken() });
 	const handlers = managementHandlers({ action, authenticated, directory: fileDirectory, fetchFile });
-	return [...tools, ...wikiPageWriteTools(edit, deletePages, handlers, Boolean(fileDirectory))];
+	return [...tools, ...wikiPageWriteTools(edit, deletePages, handlers, Boolean(fileDirectory), updateSchema)];
 }
 
-export function wikiPageWriteTools(edit, deletePages, handlers, filesEnabled) {
+export function wikiPageWriteTools(edit, deletePages, handlers, filesEnabled, updateSchema) {
 	const editFields = { title: text, source: { type: 'string', maxLength: 500000 }, comment: text, swsSetCheck: swsSetCheckSchema };
 	return [
 		tool('create-page', 'Create a new wikitext page. Existing pages are protected from overwrite. ' + swsWikitextGuide, editFields,
@@ -532,6 +551,15 @@ export function wikiPageWriteTools(edit, deletePages, handlers, filesEnabled) {
 		tool('update-page', 'Replace the wikitext of an existing page using the revision ID obtained when reading the page. ' + swsWikitextGuide, {
 			...editFields, baseRevisionId: id,
 		}, ['title', 'source', 'comment', 'baseRevisionId'], (args) => edit(args, false), { write: true }),
+		tool(schemaUpdateTool, 'Add or replace field definitions on an existing SWS schema, with an approved UAI order. ' +
+			'Read the editable schema page first with get-page. Use its exact title and revision and supply the complete definition for each field being changed.', {
+			title: { ...text, pattern: '^[^|]+$' },
+			baseRevisionId: id,
+			comment: text,
+			propertyDefinitions: { type: 'object', minProperties: 1,
+				additionalProperties: { type: 'object', required: ['type'],
+					properties: { type: text }, additionalProperties: true } },
+		}, ['title', 'baseRevisionId', 'comment', 'propertyDefinitions'], (args) => updateSchema(args), { write: true }),
 		tool('delete-pages', 'Delete one explicit list of wiki pages in a single approval. No title patterns or redirect targets. Review every title before approving.', {
 			titles: { type: 'array', minItems: 1, maxItems: 25, uniqueItems: true, items: {
 				type: 'string', minLength: 1, maxLength: 255, pattern: '^[^|]+$',

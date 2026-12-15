@@ -37,11 +37,18 @@ final class SpecialUserAIOrderReview extends UnlistedSpecialPage {
 		}
 
 		$store = ConnectionGate::reviews();
-		$row = $store->find( $id );
+		$row = $store->find( $id, true );
 		if ( !$row || (int)$row->uaior_owner !== $this->getUser()->getId() ||
 			ConnectionGate::owner( $config, (int)$row->uaior_actor ) !== (int)$row->uaior_owner
 		) {
 			$out->addWikiMsg( 'userai-order-review-unavailable' );
+			return;
+		}
+		if ( $row->uaior_status === 'pending' && $row->uaior_phase !== 'report' &&
+			(int)( $row->uaior_expires ?? PHP_INT_MAX ) <= time()
+		) {
+			$this->showText( $row );
+			$out->addWikiMsg( 'userai-order-log-status-expired' );
 			return;
 		}
 		$canRevoke = $row->uaior_status === 'approved' && $row->uaior_phase !== 'report';
@@ -52,6 +59,10 @@ final class SpecialUserAIOrderReview extends UnlistedSpecialPage {
 					? 'userai-order-report-confirmed'
 					: 'userai-order-report-deferred' );
 			} else {
+				$this->showText( $row );
+				if ( $row->uaior_feedback !== '' ) {
+					$out->addHTML( Html::element( 'p', [], $row->uaior_feedback ) );
+				}
 				$out->addWikiMsg( 'userai-order-review-saved' );
 			}
 			return;

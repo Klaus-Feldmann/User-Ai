@@ -36,6 +36,7 @@ let wikiReviews = false;
 let hasSws = true;
 const reviews = new Map();
 let savedSubject;
+let createdPage;
 process.on('message', ({ phase: next }) => {
 	if (next === 'wiki-reviews') wikiReviews = true;
 	else if (next === 'without-sws') hasSws = false;
@@ -115,7 +116,10 @@ globalThis.fetch = async (target, options) => {
 				return Response.json({ query: { pages: [page] } });
 			if (params.get('titles') === 'Vorlage:Fehlende Hauptvorlage')
 				return Response.json({ query: { pages: [{ title: 'Vorlage:Fehlende Hauptvorlage', missing: true }] } });
-			if (params.get('generator') === 'categorymembers' || params.get('titles') === page.title)
+			if (params.get('revids') === '43' && createdPage)
+				return Response.json({ query: { pages: [createdPage] } });
+			if (params.get('generator') === 'categorymembers' || params.get('titles') === page.title ||
+				params.get('pageids') === String(page.pageid))
 				return Response.json({ query: { pages: [page] } });
 			if (operation === 'validate-subject') data = { violations: [] };
 			if (operation === 'sws-get-page-subjects' && ['14004', '14005'].includes(params.get('pageid')))
@@ -151,7 +155,9 @@ globalThis.fetch = async (target, options) => {
 				return Response.json({ query: { tokens: { csrftoken: 'fixture-csrf' } } });
 			}
 			if (params.get('action') === 'edit' && params.get('createonly') === '1' && params.get('assertuser') === 'Sophos') {
-				return Response.json({ edit: { result: 'Success', title: 'Test', newrevid: 43 } });
+				createdPage = { title: params.get('title'), pageid: 43, ns: 0,
+					revisions: [{ revid: 43, parentid: 0, slots: { main: { content: params.get('text') } } }] };
+				return Response.json({ edit: { result: 'Success', title: createdPage.title, pageid: createdPage.pageid, newrevid: 43 } });
 			}
 			if (params.get('generator') === 'search' && params.get('gsrsearch') === 'Kardinal')
 				return Response.json({ query: { pages: [page] } });

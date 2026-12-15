@@ -57,5 +57,21 @@
 	"userai-order-review-later": "Später prüfen",
 	"userai-progress-draft": "Entwurfsfreigabe ausstehend",
 	"userai-order-report-confirmed": "Abschlussprüfung bestätigt.",
-	"userai-order-report-deferred": "Die Abschlussprüfung wurde zurückgestellt."
+	"userai-order-report-deferred": "Die Abschlussprüfung wurde zurückgestellt.",
+	"useraiorderlog": "UAI-Auftragslogbuch",
+	"userai-order-log-empty": "Seit der Einführung des Auftragslogbuchs sind hier noch keine Aufträge verzeichnet.",
+	"userai-order-log-newer": "Neuere Aufträge",
+	"userai-order-log-older": "Ältere Aufträge",
+	"userai-order-log-phase-draft": "Recherchefreigabe",
+	"userai-order-log-phase-fields": "Schreibfreigabe",
+	"userai-order-log-phase-report": "Abschlussbericht",
+	"userai-order-log-status-pending": "Ausstehend",
+	"userai-order-log-status-approved": "Freigegeben",
+	"userai-order-log-status-stopped": "Angehalten",
+	"userai-order-log-status-changes": "Änderung erbeten",
+	"userai-order-log-status-closed": "Geschlossen",
+	"userai-order-log-status-expired": "Abgelaufen",
+	"userai-order-log-status-confirmed": "Bestätigt",
+	"userai-order-log-status-deferred": "Zurückgestellt",
+	"userai-order-log-status-revoked": "Widerrufen"
 }

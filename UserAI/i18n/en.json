@@ -57,5 +57,21 @@
 	"userai-order-review-later": "Review later",
 	"userai-progress-draft": "Draft approval pending",
 	"userai-order-report-confirmed": "Completion review confirmed.",
-	"userai-order-report-deferred": "Completion review deferred."
+	"userai-order-report-deferred": "Completion review deferred.",
+	"useraiorderlog": "UAI order log",
+	"userai-order-log-empty": "No orders have been recorded since the order log was introduced.",
+	"userai-order-log-newer": "Newer orders",
+	"userai-order-log-older": "Older orders",
+	"userai-order-log-phase-draft": "Research approval",
+	"userai-order-log-phase-fields": "Write approval",
+	"userai-order-log-phase-report": "Completion report",
+	"userai-order-log-status-pending": "Pending",
+	"userai-order-log-status-approved": "Approved",
+	"userai-order-log-status-stopped": "Stopped",
+	"userai-order-log-status-changes": "Changes requested",
+	"userai-order-log-status-closed": "Closed",
+	"userai-order-log-status-expired": "Expired",
+	"userai-order-log-status-confirmed": "Confirmed",
+	"userai-order-log-status-deferred": "Deferred",
+	"userai-order-log-status-revoked": "Revoked"
 }

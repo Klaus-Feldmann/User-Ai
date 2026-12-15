@@ -115,7 +115,10 @@ test('Wiki-Freigaben speichern lange Entwürfe, prüfen Felder separat und schli
 	assert.equal(first.status, 'ausstehend');
 	assert.ok(decisions.get(first.review.id).text.startsWith(draft));
 	assert.equal((await wikiAuftrag({ id: first.id, waitSeconds: 0 }, services)).review.approvalUrl, first.review.approvalUrl);
-	await assert.rejects(wikiAuftrag({ id: first.id, vorlagen: [item] }, services), /Offene Entscheidung/);
+	const stillPending = await wikiAuftrag({ id: first.id, vorlagen: [item] }, services);
+	assert.equal(stillPending.status, 'ausstehend');
+	assert.equal(stillPending.review.id, first.review.id);
+	assert.equal(decisions.size, 1);
 	decisions.get(first.review.id).status = 'approved';
 	assert.equal((await wikiAuftrag({ id: first.id, waitSeconds: 100 }, services)).status, 'freigegeben');
 	const fields = await wikiAuftrag({ id: first.id, vorlagen: [item] }, services);
@@ -128,10 +131,11 @@ test('Wiki-Freigaben speichern lange Entwürfe, prüfen Felder separat und schli
 	decisions.get(report.review.id).status = 'stopped';
 	assert.equal((await wikiAuftrag({ id: first.id }, services)).status, 'abgeschlossen');
 	assert.equal(reportClears.length, 0);
-	const retry = await wikiAuftrag({ id: first.id, aktion: 'pruefen' }, services);
-	decisions.get(retry.review.id).status = 'approved';
-	assert.equal((await wikiAuftrag({ id: first.id }, services)).status, 'geprüft');
-	assert.deepEqual(reportClears, [[first.name, report.reportToken, 'Geprüft.']]);
+	const archived = await wikiAuftrag({ id: first.id, aktion: 'pruefen' }, services);
+	assert.equal(archived.status, 'abgeschlossen');
+	assert.equal(archived.review, undefined);
+	assert.equal(archived.abschlussberichtUrl, report.review.approvalUrl);
+	assert.equal(reportClears.length, 0);
 
 	const next = await wikiAuftrag({ entwurf: 'Neuer Entwurf' }, services);
 	Object.assign(decisions.get(next.review.id), { status: 'stopped', feedback: 'Bitte nur lesen.' });

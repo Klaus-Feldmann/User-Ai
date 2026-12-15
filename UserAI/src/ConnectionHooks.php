@@ -35,6 +35,10 @@ final class ConnectionHooks {
 		$updater->addExtensionField( 'uai_progress', 'uaip_report_token', dirname( __DIR__ ) . '/sql/patch-progress-report.sql' );
 		$updater->addExtensionTable( 'uai_connection', dirname( __DIR__ ) . '/sql/uai_connection.sql' );
 		$updater->addExtensionTable( 'uai_order_review', dirname( __DIR__ ) . '/sql/uai_order_review.sql' );
+		foreach ( [ 'created', 'decided', 'decision' ] as $field ) {
+			$updater->addExtensionField( 'uai_order_review', 'uaior_' . $field,
+				dirname( __DIR__ ) . '/sql/patch-order-review-' . $field . '.sql' );
+		}
 	}
 
 	public static function onBeforePageDisplay( \MediaWiki\Output\OutputPage $out, Skin $skin ): void {
@@ -74,6 +78,11 @@ final class ConnectionHooks {
 		$pending = $store->findPending( $owner, $actor );
 		$progress = $store->getProgress( $owner, $actor );
 		$reviews = ConnectionGate::reviews();
+		if ( $progress !== null && $progress->uaip_status === 'completed' &&
+			$reviews->hasConfirmedReport( $owner, $actor, $progress->uaip_task )
+		) {
+			$progress = null;
+		}
 		$review = $reviews->pending( $owner, $actor );
 		$uncollected = null;
 		if ( $progress !== null && in_array( $progress->uaip_status, [ 'draft', 'fields' ], true ) &&

@@ -72,9 +72,22 @@ export async function withAccountWork(directory, action) {
 	return withProcessLock(join(directory, '.work.lock'), 'Ein UAI-Arbeitsaufruf läuft bereits.', action);
 }
 
-export async function withOrder(directory, id, action) {
+export async function accountWorkIsActive(directory, owner) {
+	const pid = owner?.match(/^([1-9]\d*)-[0-9a-f-]{36}$/)?.[1];
+	return Boolean(pid && await lockOwner(join(directory, '.work.lock')) === owner && processExists(Number(pid)));
+}
+
+function orderPath(directory, id) {
 	if (!new RegExp(idPattern).test(id)) throw new Error('Ungültige Auftrags-ID.');
-	const path = join(directory, id + '.json');
+	return join(directory, id + '.json');
+}
+
+export async function readOrderSnapshot(directory, id) {
+	return JSON.parse(await readFile(orderPath(directory, id), 'utf8'));
+}
+
+export async function withOrder(directory, id, action) {
+	const path = orderPath(directory, id);
 	return withProcessLock(path + '.lock', 'Auftrag ist gesperrt. Laufenden Vorgang prüfen.', async () => {
 		const record = JSON.parse(await readFile(path, 'utf8'));
 		const save = async () => {
@@ -104,7 +117,7 @@ export async function withProcessLock(path, busy, action) {
 			if (await lockOwner(path) === previous) await unlink(path);
 		});
 	}
-	try { return await action(); }
+	try { return await action(owner); }
 	finally { await unlink(path); }
 }
 

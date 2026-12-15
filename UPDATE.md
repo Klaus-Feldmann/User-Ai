@@ -1,16 +1,16 @@
-# UserAI und UAI-MCP-Server 0.4.2
+# UserAI und UAI-MCP-Server 0.4.5
 
-Für AufEinWort mit MediaWiki 1.47.0 und SemanticWikiSchema 0.8.0. UserAI und MCP-Server gemeinsam aktualisieren.
+UserAI und MCP-Server gemeinsam aktualisieren. Die Kombination mit SemanticWikiSchema 0.9.0 stellt gespeicherte Tabellenseiten für UAI bereit.
 
-1. Am Wiki-Server den Ordner `/Library/WebServer/Documents/mediawiki/extensions/UserAI` durch den Paketordner `UserAI` ersetzen.
-2. ChatGPT auf dem Rechner des MCP-Servers vollständig beenden. Im entpackten Paket den folgenden Befehl ausführen und ChatGPT danach neu starten.
+1. Den Ordner `extensions/UserAI` im MediaWiki durch den Paketordner `UserAI` ersetzen. Im MediaWiki-Hauptordner `php maintenance/run.php update` ausführen.
+2. ChatGPT auf dem Rechner des MCP-Servers beenden. Im entpackten Paket den folgenden Befehl ausführen und ChatGPT danach neu starten.
 
-   ```bash
+   ```sh
    ./server/update.sh "/Pfad/zum/installierten/UAI-MCP-Server"
    ```
 
-3. In einem neuen Chat über UAI verbinden. Der MCP-Server meldet `0.4.2`.
+3. Über UAI verbinden und prüfen, ob der Server `0.4.5` meldet.
 
-Ein neuer Auftrag wird erst angelegt, wenn der bisherige Auftrag abgeschlossen oder angehalten ist. Ein offener Abschlussbericht kann dazu im Wiki bestätigt oder zurückgestellt werden. Nach einem Chatwechsel zeigt `auftrag` ohne Argumente den aktuellen Auftrag. Alte Abschlussberichte bleiben über ihren bisherigen Link erreichbar. Das Wiki schützt den Auftragsablauf und die Fortschrittsanzeige auch bei zwei MCP-Installationen mit demselben AufEinWort-Konto.
+Beim Upgrade von 0.4.2 bleiben Aufträge und Freigaben erhalten. Der MediaWiki-Updater ergänzt Zeitstempel und Entscheidungen für das Auftragslogbuch. Bei einer Erstinstallation die [Installationsanleitung](README.md#installation) befolgen.
 
-Das Update verwendet das vorhandene Datenbankschema und die vorhandenen Auftragsdaten.
+Nach der Schreibfreigabe startet UAI einen allgemeinen Schreibauftrag einmal über `uai-schreibauftrag-starten`. Der MCP-Server arbeitet die Liste mit Rückleseprüfung ab. Das Wiki zeigt Fortschritt und Abschlussbericht. Die Bestätigung des Abschlussberichts entfernt die letzte Meldung aus dem Banner. Unter `Spezial:UserAI-Auftragslogbuch` können Betreuer erfasste Aufträge, Freigaben und Berichte erneut öffnen.

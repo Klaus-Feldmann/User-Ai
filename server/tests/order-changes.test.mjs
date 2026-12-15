@@ -21,8 +21,8 @@ test('general approvals accept ordered batches across schemas without category, 
 	const read = async (tool, args) => {
 		switch (tool) {
 			case 'sws-get-subject': return { subjects: { [args.id]: current.find(subject => subject.id === args.id) } };
-			case 'get-page': return { pageId: current.find(subject => subject.pageTitle === args.title).pageId,
-				title: args.title, revision: { revisionId: 45 } };
+			case 'get-page-by-id': return { pageId: args.pageId,
+				title: current.find(subject => subject.pageId === args.pageId).pageTitle, revision: { revisionId: 45 } };
 			case 'sws-get-schema': return { schema: { propertyDefinitions: schemaProperties[args.name] } };
 			case 'sws-validate-subject': return { violations: [] };
 			default: assert.fail('Unexpected tool: ' + tool);

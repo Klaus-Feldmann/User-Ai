@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import release from '../package.json' with { type: 'json' };
 import swsWrites from '../src/sws-write-definitions.json' with { type: 'json' };
 import { oauthConfig, storeToken } from '../src/oauth.mjs';
 
@@ -54,8 +55,8 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	async function tools() {
 		return (await rpc('tools/list')).result.tools.map(({ name }) => name).sort();
 	}
-	const initialTools = ['auftrag', 'create-page', 'delete-pages', 'move-pages', 'uai-arbeitsstand', 'uai-call',
-		'uai-connect', 'uai-save-progress', 'uai-schreibpaket', 'uai-sws-vorschlaege-pruefen',
+	const initialTools = ['auftrag', 'create-page', 'delete-pages', 'move-pages', 'sws-update-schema', 'uai-arbeitsstand', 'uai-auftragsstatus', 'uai-call',
+		'uai-connect', 'uai-save-progress', 'uai-schreibauftrag-starten', 'uai-schreibpaket', 'uai-sws-vorschlaege-pruefen',
 		'undelete-pages', 'update-page', ...swsWrites.map(({ name }) => name)].sort();
 	async function call(name, args = {}) {
 		return (await rpc('tools/call', { name, arguments: args })).result;
@@ -102,7 +103,7 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	assert.match(approved.searchPolicy, /tatsächlichen Wiki-Kategorien/);
 	assert.match(approved.searchPolicy, /verwende strategy graph, sofern das Werkzeug sie anbietet/);
 	assert.match(approved.searchPolicy, /Vollständigkeit.*Schema-Durchlauf/);
-	assert.equal(approved.serverVersion, '0.3.4-beta');
+	assert.equal(approved.serverVersion, release.version);
 	assert.match(approved.serverInstance, /^[0-9a-f-]{36}$/);
 	assert.equal(waiting.structuredContent.serverInstance, approved.serverInstance);
 	const reused = (await call('uai-connect')).structuredContent;
@@ -307,6 +308,8 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	const progress = { task: 'Vorlagenbereinigung', status: 'paused', summary: 'Eine Vorlage geprüft.' };
 	assert.ok((await call('uai-save-progress', progress)).isError);
 
+	const stoppedOrder = await call('auftrag', { id: wikiDraft.structuredContent.id, aktion: 'anhalten' });
+	assert.equal(stoppedOrder.structuredContent.status, 'gestoppt');
 	const general = await call('auftrag', { entwurf: 'Auswahl nach diesem Auftrag und Hauptkategorie ergänzen.' });
 	const generalId = general.structuredContent.id;
 	await phase('approve-order');
@@ -329,8 +332,9 @@ test('keeps API tools closed until wiki approval and blocks them again after rev
 	await phase('approve-order');
 	assert.equal((await call('auftrag', { id: generalId })).structuredContent.status, 'freigegeben');
 	assert.ok((await call('create-page', { ...write, source: 'Abweichung', auftragsId: generalId })).isError);
-	const stored = await call('sws-update-subject', { ...edit, auftragsId: generalId });
-	assert.equal(stored.structuredContent?.data?.verified, true, JSON.stringify(stored));
+	const stored = await call('uai-schreibpaket', { auftragsId: generalId, limit: 1 });
+	assert.equal(stored.structuredContent?.schreibvorgänge.ausgeführt, 1, JSON.stringify(stored));
+	assert.equal(stored.structuredContent.schreibvorgänge.unbestätigt, undefined);
 	assert.ok((await call('sws-update-subject', { ...edit, auftragsId: generalId })).isError);
 	await phase('stop-order');
 	assert.ok((await call('create-page', { ...write, auftragsId: generalId })).isError);

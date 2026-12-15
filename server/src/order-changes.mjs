@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { localPageReason, PageIssue, settledChange } from './page-issues.mjs';
+import { mergeSchemaFields, readSchemaRevision, schemaUpdateTool } from './sws-schema-write.mjs';
 
 export const maxOrderPages = 500;
 export const maxOrderWrites = 1000;
@@ -126,6 +127,20 @@ export async function prepareChanges(read, validateWrite, changes, onPageIssue, 
 		seen.push({ werkzeug, argumente: args });
 		if (werkzeug !== 'sws-update-subject') {
 			try {
+				if (werkzeug === schemaUpdateTool) {
+					const page = await read('get-page', { title: args.title, metadataOnly: true });
+					if (page.title !== args.title || page.revision?.revisionId !== args.baseRevisionId)
+						throw new PageIssue('Schematitel oder Ausgangsrevision weicht ab.');
+					const base = await read('get-revision', { revisionId: args.baseRevisionId });
+					if (base.pageId !== page.pageId) throw new PageIssue('Die Ausgangsrevision gehört nicht zur Schemaseite.');
+					const current = readSchemaRevision(base.revision);
+					const updated = mergeSchemaFields(current, args.propertyDefinitions);
+					plans.push({ werkzeug, argumente: args, pageTitles: [page.title], schemaPageId: page.pageId, url: page.url,
+						writeCount: 1, diff: { Schema: page.title, Ausgangsrevision: args.baseRevisionId,
+							Schemafelder: fieldDiff(current.propertyDefinitions, updated.propertyDefinitions),
+							Bearbeitungskommentar: args.comment } });
+					continue;
+				}
 				const pageTitles = await targets(read, werkzeug, args);
 				const writeCount = args.moves?.length ?? args.titles?.length ?? args.files?.length ?? 1;
 				plans.push({ werkzeug, argumente: args, pageTitles, writeCount });
@@ -246,6 +261,23 @@ export async function verifyPageWrite(read, saved, args) {
 		(revision.source !== args.source && revision.source !== expectedSource))
 		throw new PageIssue('Die zurückgelesene Seitenrevision oder ihr Wikitext weicht ab.');
 	return { pageId, revisionId };
+}
+
+export async function verifySchemaWrite(read, saved, plan) {
+	const args = plan.argumente;
+	const revisionId = saved?.revisionId ?? (saved?.noChange ? args.baseRevisionId : undefined);
+	if (!Number.isSafeInteger(revisionId) || saved.pageId !== plan.schemaPageId)
+		throw new PageIssue('Das Wiki hat keine gespeicherte Schemarevision gemeldet.');
+	const base = await read('get-revision', { revisionId: args.baseRevisionId });
+	const current = await read('get-revision', { revisionId });
+	if (base.pageId !== plan.schemaPageId || current.pageId !== plan.schemaPageId ||
+		current.revision?.revisionId !== revisionId ||
+		(revisionId !== args.baseRevisionId && current.revision.parentId !== args.baseRevisionId))
+		throw new PageIssue('Die zurückgelesene Schemarevision folgt nicht auf die freigegebene Ausgangsrevision.');
+	const expected = mergeSchemaFields(readSchemaRevision(base.revision), args.propertyDefinitions);
+	if (!isDeepStrictEqual(readSchemaRevision(current.revision), expected))
+		throw new PageIssue('Die gespeicherten Schemafelder weichen von der Freigabe ab.');
+	return { status: 'bestaetigt', revisionId, ...(revisionId === args.baseRevisionId ? { unveraendert: true } : {}) };
 }
 
 export async function verifyEntityWrite(read, plan, page, saved) {

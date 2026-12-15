@@ -103,7 +103,9 @@ final class ConnectionStore {
 		];
 		$reviews = new OrderReviewStore( $this->db );
 		$reviews->withAccountLock( $actor, function () use ( $reviews, $owner, $actor, $task, $values ): void {
-			if ( $reviews->blockingReview( $owner, $actor, $task ) ) {
+			if ( $reviews->blockingReview( $owner, $actor, $task ) ||
+				( $values['uaip_status'] === 'completed' && $reviews->hasConfirmedReport( $owner, $actor, $task ) )
+			) {
 				return;
 			}
 			$this->db->newInsertQueryBuilder()->insertInto( 'uai_progress' )
@@ -130,7 +132,8 @@ final class ConnectionStore {
 			'uaip_owner' => $owner, 'uaip_actor' => $actor, 'uaip_task' => $task,
 			'uaip_status' => 'completed', ...$match,
 		] )->caller( __METHOD__ )->execute();
-		return $this->db->affectedRows() === 1;
+		return $this->db->affectedRows() === 1 ||
+			( new OrderReviewStore( $this->db ) )->hasConfirmedReport( $owner, $actor, $task );
 	}
 
 	public function getProgress( int $owner, int $actor ): ?object {

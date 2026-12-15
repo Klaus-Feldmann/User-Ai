@@ -71,9 +71,11 @@ test('Only a published write review triggers the approval state, and completion 
 	assert.equal(report.review.phase, 'report');
 	assert.equal(report.abschlussberichtUrl, report.review.approvalUrl);
 	assert.equal(reviews.get(report.review.id).text,
-		summary + '\n\nAbgebrochene Seiten\n- Vorlage:Tutorials/Doku · Vorlage lesen · Antwort zu groß.');
+		summary + '\n\nVom Werkzeug gemeldete Ausführungen ohne dokumentierten Sollwertvergleich' +
+		'\n- Vorlage:Test · create-page\n\nAusgesparte oder abgebrochene Fälle' +
+		'\n- Vorlage:Tutorials/Doku · Vorlage lesen · Antwort zu groß.');
 	assert.notEqual(report.review.id, fields.review.id);
-	assert.deepEqual(events.slice(-2), [['completed', summary, report.reportToken], ['review', 'report']]);
+	assert.deepEqual(events.slice(-2), [['review', 'report'], ['completed', summary, report.reportToken]]);
 	reviews.get(report.review.id).status = 'approved';
 	const reviewed = await call({ id: draft.id });
 	assert.equal(reviewed.status, 'geprüft');

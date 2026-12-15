@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { supervisorApprovalCache, supervisorSession } from '../src/supervisor.mjs';
 import { wikiAuftrag } from '../src/wiki-auftrag.mjs';
+import { orderStatus } from '../src/server.mjs';
 
 async function temporary(t) {
 	const directory = await mkdtemp(join(tmpdir(), 'uai-approval-test-'));
@@ -90,4 +91,53 @@ test('a repeated order action retrieves the current review and a completed repor
 	const retried = await wikiAuftrag({ id, aktion: 'abschliessen', bericht: 'Fertig.' }, services);
 	assert.equal(retried.abschlussberichtUrl, approvalUrl);
 	assert.equal(retried.review, undefined);
+});
+
+test('a timed-out review closes without advancing to work or saving', async t => {
+	const directory = await temporary(t);
+	const id = 'a4d460fe-e23b-4ce7-b893-a8f1662beecd';
+	for (const phase of ['draft', 'fields']) {
+		const record = {
+			id, name: 'Sophos · Auftrag 93', status: phase === 'draft' ? 'ausstehend' : 'feldfreigabe-ausstehend',
+			review: { id, phase, approvalUrl: 'https://wiki.example/review/' + id }, candidates: [{}],
+		};
+		await writeFile(join(directory, id + '.json'), JSON.stringify(record));
+		let outcome = 'pending';
+		const services = {
+			directory,
+			verifyApproval: async () => true,
+			review: { status: async () => ({ status: outcome }) },
+			notify: async () => {},
+		};
+		const pending = await wikiAuftrag({ id }, services);
+		assert.equal(pending.review.approvalUrl, record.review.approvalUrl);
+		outcome = 'expired';
+		const expired = await wikiAuftrag({ id }, services);
+		assert.equal(expired.review, undefined);
+		assert.equal(expired.candidates, undefined);
+		assert.equal(expired.aenderungsfreigabe, undefined);
+		assert.deepEqual(orderStatus(expired).freigabeErgebnis, { phase, status: 'abgelaufen' });
+		const next = orderStatus(expired).naechsterSchritt;
+		assert.equal(next.aktion, phase === 'draft' ? 'entwurf_erneut_vorlegen' : 'schreibfreigabe_erneut_vorlegen');
+		assert.match(next.hinweis, /Zeitüberschreitung/u);
+	}
+});
+
+test('a denied write approval closes the review and stops the order', async t => {
+	const directory = await temporary(t);
+	const id = 'a4d460fe-e23b-4ce7-b893-a8f1662beecd';
+	await writeFile(join(directory, id + '.json'), JSON.stringify({
+		id, name: 'Sophos · Auftrag 93', status: 'feldfreigabe-ausstehend',
+		review: { id, phase: 'fields', approvalUrl: 'https://wiki.example/review/' + id }, candidates: [{}],
+	}));
+	const result = await wikiAuftrag({ id }, {
+		directory,
+		verifyApproval: async () => true,
+		review: { status: async () => ({ status: 'stopped' }) },
+		notify: async () => {},
+	});
+	assert.equal(result.status, 'gestoppt');
+	assert.equal(result.review, undefined);
+	assert.equal(result.aenderungsfreigabe, undefined);
+	assert.match(result.grund, /Schreibfreigabe abgelehnt/u);
 });

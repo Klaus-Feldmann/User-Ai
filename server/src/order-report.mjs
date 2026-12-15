@@ -10,6 +10,10 @@ function fieldChanges(diff = {}) {
 	for (const [key, entry] of Object.entries(diff.Felder ?? {}))
 		add(entry.bezeichnung && entry.bezeichnung !== key ? entry.bezeichnung + ' (' + key + ')' : key,
 			{ bisher: entry.bisher?.value, vorgesehen: entry.vorgesehen?.value });
+	for (const [key, entry] of Object.entries(diff.Schemafelder ?? {})) {
+		const label = entry.vorgesehen?.labels?.de ?? entry.bisher?.labels?.de;
+		changes.push('  ' + (label ? label + ' (' + key + ')' : key));
+	}
 	for (const key of ['Benennung', 'Kurzbeschreibung']) {
 		const entry = diff.Vorschau?.[key];
 		if (entry && !entry.beibehalten) add(key, entry);

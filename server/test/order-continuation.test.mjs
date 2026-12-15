@@ -33,7 +33,10 @@ test('An approved order survives a new MCP session at both approval boundaries',
 		definition('uai-save-progress', progress, false),
 		definition('get-agent-context', { invoke: async () => { reads.push(true); return {}; } }, true),
 		definition('get-page', { invoke: async ({ title }) => ({ title }) }, true),
-		definition('create-page', { invoke: async args => { writes.push(args); return { revisionId: 10 }; } }, false, {
+		definition('get-revision', { invoke: async ({ revisionId }) => ({
+			pageId: 1, revision: { revisionId, source: writes[0].source },
+		}) }, true),
+		definition('create-page', { invoke: async args => { writes.push(args); return { pageId: 1, revisionId: 10 }; } }, false, {
 			type: 'object', properties: { title: { type: 'string' }, source: { type: 'string' }, comment: { type: 'string' } },
 		}),
 	];
