@@ -2,7 +2,7 @@
 
 User AI connects an AI assistant to a MediaWiki account. A supervisor can approve connections and proposed work and follow its progress in the wiki. The optional SemanticWikiSchema integration lets the assistant read and edit entity data using the connected account's permissions.
 
-User AI **0.4.5** includes the MediaWiki extension and the local MCP server. Both components use the same release version. Use matching versions, even when a release only changes the code of one component.
+This release includes the **UserAI MediaWiki extension 0.4.5** (unchanged) and the **UAI-MCP-Server 0.4.12**. The server update is independent of the installed extension version; this combination is tested with MediaWiki 1.47.0. SWS and Class are optional.
 
 ## Search and saved tables
 
@@ -11,6 +11,10 @@ With SemanticWikiSchema (SWS) available, User AI can combine MediaWiki search wi
 **Example:** Ask the assistant “Which templates can I use for notice boxes?” It can identify a general-purpose notice template, find related templates from wiki categories, and use the schema's short descriptions to distinguish templates that display a notice from templates that only format one. If the choice depends on where the notice will appear, the assistant can ask a follow-up question.
 
 When a native SWS SPARQL projection is available, `sws-query-entities` can use `strategy: "graph"` to find candidates in stored text fields and entity descriptions. It verifies candidates against the published entities. Use `strategy: "scan"` and follow the continuation cursor for requests that require a complete list or a confirmed absence of matches. The default scan supports existing field filters and checks up to 25 entities per call. Filters and field selection accept stable field keys and unambiguous localized field labels. With SWS 0.9.0, UAI can read a schema’s optional table page and query it with the saved filters.
+
+## New in MCP Server 0.4.12
+
+Optional Class read APIs, exact direct category/member counts separate from stored MediaWiki counters, read-only page properties, SWS node-field selection with eligibility validation, and rate-limit handling. See [release notes](RELEASE-NOTES-0.4.12.md) and [server update guide](server/UPDATE-0.4.12.md).
 
 ## Installation
 
@@ -24,7 +28,7 @@ Download the installer from [GitHub Releases](https://github.com/Klaus-Feldmann/
    ./install.command --target "$HOME/Applications/UserAI" --connector userai
    ```
 
-The installer supports `--previous` to import private configuration and order records from an earlier SAI installation. For an existing installation, replace the extension directory with the one in this release. Then run [server/update.sh](server/update.sh) with the existing local `server` directory as its argument and restart the app. Run the MediaWiki updater after replacing the extension. It adds the order-log fields. See [the update guide](UPDATE.md) for the current upgrade steps.
+The installer supports `--previous` to import private configuration and order records from an earlier SAI installation. For an existing installation, replace the extension directory with the one in this release. Then run [server/update.sh](server/update.sh) with the existing local `server` directory as its argument and restart the app. If upgrading from a version older than extension 0.4.5, run the MediaWiki updater after replacing the extension. The server-only update from 0.4.5 or later does not require a wiki update. See [the update guide](UPDATE.md) for the current upgrade steps.
 
 ## Connection approval lifetime
 

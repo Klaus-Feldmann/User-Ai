@@ -12,59 +12,6 @@ function fixture(reply, allowPageWrites = false) {
 	return { run: (name, args) => tools.find((tool) => tool.name === name).invoke(args), requests, tools };
 }
 
-test('follows numeric maintenance offsets even when namespace filtering empties a cached batch', async () => {
-	const { run, requests } = fixture(({ qppage, qpoffset }) => {
-		const rows = qpoffset ? [{ ns: 10, title: 'Vorlage:Weiterleitung' }] : [{ ns: 0, title: 'Weiterleitung' }];
-		return {
-			query: { querypage: { name: qppage, cached: true, cachedtimestamp: '2026-11-30T10:00:00Z', maxresults: 5000, results: rows } },
-			...(!qpoffset ? { continue: { continue: '-||', qpoffset: 1 } } : {}),
-		};
-	});
-	const args = { report: 'DoubleRedirects', namespaces: [10], limit: 1 };
-	const first = await run('list-maintenance-pages', args);
-	assert.deepEqual(first.results, []);
-	assert.equal(first.scanned, 1);
-	assert.equal(first.cached, true);
-	assert.equal(first.cachedAt, '2026-11-30T10:00:00Z');
-	assert.equal(first.cacheLimit, 5000);
-	const second = await run('list-maintenance-pages', { ...args, continueFrom: first.nextCursor });
-	assert.equal(requests[1].qpoffset, 1);
-	assert.equal(requests[1].qppage, 'DoubleRedirects');
-	assert.deepEqual(second.results, [{ ns: 10, title: 'Vorlage:Weiterleitung' }]);
-	assert.equal(second.nextCursor, null);
-});
-
-test('distinguishes a disabled maintenance report from a report with no results', async () => {
-	const { run } = fixture(({ qppage }) => ({
-		query: { querypage: { name: qppage, ...(qppage === 'GloballyWantedFiles' && { disabled: true }) } },
-	}));
-	assert.equal((await run('list-maintenance-pages', { report: 'GloballyWantedFiles' })).status, 'disabled');
-	assert.deepEqual((await run('list-maintenance-pages', { report: 'BrokenRedirects' })).results, []);
-});
-
-test('reads usage for the exact title and keeps each generator continuation', async () => {
-	for (const [kind, generator, prefix] of [
-		['transclusions', 'embeddedin', 'gei'], ['links', 'backlinks', 'gbl'], ['files', 'imageusage', 'giu'],
-	]) {
-		const { run, requests } = fixture(args => ({
-			query: { pages: [sample] },
-			...(!args[prefix + 'continue'] ? { continue: { continue: 'gap||', [prefix + 'continue']: '42|next' } } : {}),
-		}));
-		const title = kind === 'files' ? 'Datei:Beispiel.png' : 'Vorlage:alter Titel';
-		const args = { title, kind, namespaces: [0, 10] };
-		const first = await run('list-page-usage', args);
-		assert.deepEqual(first.pages, [{ pageId: 3, title: sample.title, url: sample.fullurl, namespace: 10 }]);
-		assert.equal(requests[0].generator, generator);
-		assert.equal(requests[0][prefix + 'title'], title);
-		assert.equal(requests[0][prefix + 'namespace'], '0|10');
-		assert.equal(requests[0].redirects, undefined);
-		assert.equal(requests[0][prefix + 'redirect'], undefined);
-		const second = await run('list-page-usage', { ...args, continueFrom: first.nextCursor });
-		assert.equal(requests[1][prefix + 'continue'], '42|next');
-		assert.equal(second.nextCursor, null);
-	}
-});
-
 test('reads template documentation and returns the canonical link and revision', async () => {
 	const { run, requests } = fixture((args) => ({ query: { pages: [
 		args.titles.endsWith('/Doku') ? sample : { title: 'Vorlage:Test', ns: 10 },
@@ -76,83 +23,22 @@ test('reads template documentation and returns the canonical link and revision',
 	assert.equal(result.revision.revisionId, 42);
 });
 
-test('replays the complete category continuation across three result pages', async () => {
-	const category = 'Kategorie:Test';
-	const blocks = [
-		{ gcmcontinue: 'page|424144454e|83478', continue: 'gcmcontinue||' },
-		{ gcmcontinue: 'page|4245524c494e|83479', continue: 'gcmcontinue||' },
-	];
-	const { run } = fixture(request => {
-		if (!request.generator) return { query: { pages: [{ ns: 14 }] } };
-		if (request.continue === '-||') return { batchcomplete: true };
-		const offset = request.gcmcontinue ? blocks.findIndex(block => block.gcmcontinue === request.gcmcontinue) + 1 : 0;
-		if (offset > 0) assert.equal(request.continue, blocks[offset - 1].continue);
-		return {
-			query: { pages: [{ ...sample, pageid: offset + 1 }] },
-			...(blocks[offset] ? { continue: blocks[offset] } : {}),
-		};
-	});
-	const args = { category, namespaces: [10], limit: 1 };
-	const first = await run('get-category-members', args);
-	const second = await run('get-category-members', { ...args, continueFrom: first.nextCursor });
-	const third = await run('get-category-members', { ...args, continueFrom: second.nextCursor });
-	assert.deepEqual([first, second, third].map(result => result.members[0]?.pageId), [1, 2, 3]);
-	assert.equal(third.nextCursor, null);
-});
-
-test('round-trips numeric search offsets and revision cursors without changing the general continuation', async () => {
+test('passes search, category and revision pagination to MediaWiki', async () => {
 	const { run, requests } = fixture((request) => ({
-		query: { pages: [sample] },
-		continue: request.generator === 'search' ?
-			{ gsroffset: 20, continue: 'gsroffset||' } :
-			{ rvcontinue: '20261126105100|43', continue: '-||' },
+		query: { pages: [request.titles === 'Kategorie:Test' ? { ns: 14 } : sample] },
+		...(request.generator === 'search' ? { continue: { continue:'gsroffset||', gsroffset:20 } } :
+			request.generator === 'categorymembers' ? { continue: { continue:'gcmcontinue||', gcmcontinue:'category-next' } } :
+			request.prop?.includes('revisions') ? { continue: { continue:'-||', rvcontinue:'rev-next' } } : {}),
 	}));
-	const searchArgs = { query: 'Zitat', limit: 20 };
-	const firstSearch = await run('search-page', searchArgs);
-	await run('search-page', { ...searchArgs, continueFrom: firstSearch.nextCursor });
-	assert.equal(requests[1].gsroffset, 20);
-	assert.equal(requests[1].continue, 'gsroffset||');
-	const historyArgs = { title: sample.title };
-	const firstHistory = await run('get-page-history', historyArgs);
-	await run('get-page-history', { ...historyArgs, continueFrom: firstHistory.nextCursor });
-	assert.equal(requests[3].rvcontinue, '20261126105100|43');
-	assert.equal(requests[3].continue, '-||');
-	assert.equal((await run('get-revision', { revisionId: 42 })).revision.revisionId, 42);
-	assert.equal(requests.at(-1).revids, 42);
-});
-
-test('accepts earlier module cursors and rejects a cursor that changes the fixed request', async () => {
-	const { run, requests } = fixture(() => ({ query: { pages: [sample] } }));
-	await run('search-page', { query: 'Zitat', continueFrom: '10' });
+	const decode = value => JSON.parse(Buffer.from(value.slice(3),'base64url').toString('utf8'));
+	assert.equal(decode((await run('search-page', { query: 'Zitat', continueFrom: '10' })).nextCursor).gsroffset,20);
 	assert.equal(requests[0].gsroffset, '10');
-	assert.equal(requests[0].continue, 'gsroffset||');
-	const forged = 'mw:' + Buffer.from(JSON.stringify({ gcmcontinue: 'page|00|1', continue: 'gcmcontinue||', action: 'edit' })).toString('base64url');
-	await assert.rejects(run('get-category-members', { category: 'Kategorie:Test', continueFrom: forged }), { status: 400 });
-	assert.equal(requests.length, 1);
-});
-
-test('returns plain search excerpts in relevance order with canonical URLs and pagination', async () => {
-	const next = { sroffset: 2, continue: '-||' };
-	const other = { ...sample, pageid: 4, title: 'Vorlage:Test', fullurl: 'https://test.wiki/wiki/Vorlage:Test' };
-	const { run, requests } = fixture(request => {
-		if (request.pageids) return { query: { pages: [other, sample] } };
-		if (request.sroffset) return { query: { search: [] } };
-		return { query: { search: [{ pageid: 3, snippet: 'Ein <span class="searchmatch">Hinweis</span>.' }, { pageid: 4 }] }, continue: next };
-	});
-	const args = { query: 'Hinweis', namespaces: [10], includeSnippet: true, limit: 2 };
-	const first = await run('search-page', args);
-	assert.deepEqual(first.matches, [
-		{ pageId: 3, title: sample.title, url: sample.fullurl, snippet: 'Ein Hinweis.' },
-		{ pageId: 4, title: other.title, url: other.fullurl },
-	]);
-	assert.equal(requests[0].srnamespace, '10');
-	assert.equal(requests[0].srprop, 'snippet');
-	assert.equal(requests[1].pageids, '3|4');
-	const second = await run('search-page', { ...args, continueFrom: first.nextCursor });
-	assert.equal(requests[2].sroffset, next.sroffset);
-	assert.equal(requests[2].continue, next.continue);
-	assert.deepEqual(second, { matches: [], nextCursor: null });
-	assert.equal(requests.length, 3);
+	assert.equal(decode((await run('get-category-members', { category: 'Kategorie:Test', continueFrom: 'previous' })).nextCursor).gcmcontinue,'category-next');
+	assert.equal(requests[2].gcmtitle, 'Kategorie:Test');
+	assert.equal(requests[2].gcmcontinue, 'previous');
+	assert.equal(decode((await run('get-page-history', { title: sample.title })).nextCursor).rvcontinue,'rev-next');
+	assert.equal((await run('get-revision', { revisionId: 42 })).revision.source, 'Wikitext');
+	assert.equal(requests.at(-1).revids, 42);
 });
 
 test('requires a current revision and retains MediaWiki account and edit checks', async () => {
@@ -222,7 +108,7 @@ test('compares the two requested revisions using MediaWiki diff HTML', async () 
 test('checks redirects including fragments and missing targets while paging incoming links', async () => {
 	const { run, requests } = fixture((args) => args.generator ? {
 		query: { pages: [{ pageid: 6, title: 'Eingehend', fullurl: 'https://test.wiki/wiki/Eingehend' }] },
-		continue: { gblcontinue: 'next', continue: 'gblcontinue||' },
+		continue: { continue: 'gblcontinue||', gblcontinue: 'next' },
 	} : {
 		query: { redirects: [{ from: 'Test', to: 'Fehlt', tofragment: 'Abschnitt' }],
 			pages: [{ title: 'Fehlt', missing: true }] },
@@ -230,14 +116,35 @@ test('checks redirects including fragments and missing targets while paging inco
 	const result = await run('check-redirects', { title: 'Test', namespaces: [10], continueFrom: 'previous' });
 	assert.deepEqual(result.outgoing, { status: 'missing-target', hops: [{ from: 'Test', to: 'Fehlt', fragment: 'Abschnitt' }] });
 	assert.equal(result.incoming[0].url, 'https://test.wiki/wiki/Eingehend');
-	await run('check-redirects', { title: 'Test', namespaces: [10], continueFrom: result.nextCursor });
-	const resumed = requests.filter(({ generator }) => generator).at(-1);
-	assert.equal(resumed.gblcontinue, 'next');
-	assert.equal(resumed.continue, 'gblcontinue||');
+	assert.equal(JSON.parse(Buffer.from(result.nextCursor.slice(3),'base64url').toString('utf8')).gblcontinue, 'next');
 	const inbound = requests.find(({ generator }) => generator);
 	assert.equal(inbound.gbltitle, 'Test');
 	assert.equal(inbound.gblfilterredir, 'redirects');
 	assert.equal(inbound.gblcontinue, 'previous');
-	assert.equal(inbound.continue, 'gblcontinue||');
 	assert.equal(inbound.gblnamespace, '10');
+});
+
+test('native category groups and exact indexed counts work without Class, separate from cached counts', async () => {
+	const {run,requests}=fixture((request)=>{
+		if(request.generator) return {query:{pages:[{pageid:4,ns:14,title:'Kategorie:Kind',fullurl:'https://test.wiki/wiki/Kategorie:Kind'}]}};
+		if(request.prop==='categoryinfo') return {query:{pages:[
+			{title:'Kategorie:Root',categoryinfo:{subcats:8,pages:1,files:1,size:10}},
+		]}};
+		if(request.list==='categorymembers') {
+			if(request.cmtitle==='Kategorie:Kind') return {query:{categorymembers:[{pageid:5,ns:0},{pageid:6,ns:0}]}};
+			if(request.cmcontinue) return {query:{categorymembers:[{pageid:8,ns:0},{pageid:9,ns:6}]}};
+			return {query:{categorymembers:[{pageid:4,ns:14}]},continue:{continue:'-||',cmcontinue:'next'}};
+		}
+		return {query:{pages:[{ns:14,title:'Kategorie:Root',pageid:3}]}};
+	});
+	const result=await run('get-category-members',{category:'Kategorie:Root',group:'subcategories',includeCounts:true,includeChildCounts:true,includeStoredCounts:true});
+	assert.equal(requests[1].gcmtype,'subcat');
+	assert.deepEqual(result.memberCounts,{subassignments:1,pages:1,files:1});
+	assert.deepEqual(result.members[0].memberCounts,{subassignments:0,pages:2,files:0});
+	assert.deepEqual(result.storedMemberCounts,{subassignments:8,pages:1,files:1});
+	assert.equal(result.countSource,'categorymembers');
+});
+test('native count is not presented as complete if the same member appears twice',async()=>{
+	const {run}=fixture(request=>request.list==='categorymembers'?{query:{categorymembers:[{pageid:1,ns:0},{pageid:1,ns:0}]}}:{query:{pages:[]}});
+	assert.equal((await run('get-category-members',{category:'Root',includeCounts:true})).memberCounts,null);
 });

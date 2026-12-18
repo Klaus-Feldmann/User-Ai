@@ -1,8 +1,9 @@
+import { splitPageBatch } from './page-batches.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { localPageReason, PageIssue, settledChange } from './page-issues.mjs';
 import { mergeSchemaFields, readSchemaRevision, schemaUpdateTool } from './sws-schema-write.mjs';
 
-export const maxOrderPages = 500;
+export const maxOrderPages = 1000;
 export const maxOrderWrites = 1000;
 export const maxReviewBytes = 2 * 1024 * 1024;
 
@@ -91,7 +92,7 @@ export function checkOrderLimits(previous, pending = []) {
 	const writes = changes.reduce((sum, plan) => sum + (plan.writeCount ?? 1), 0);
 	if (writes > maxOrderWrites) throw new Error('Ein Auftrag erlaubt höchstens 1.000 Schreibvorgänge.');
 	const pages = new Set(changes.flatMap(plan => plan.pageTitles ?? (plan.titel ? [normalizedTitle(plan.titel)] : [])));
-	if (pages.size > maxOrderPages) throw new Error('Ein Änderungsauftrag darf höchstens 500 unterschiedliche Seiten ändern.');
+	if (pages.size > maxOrderPages) throw new Error('Ein Änderungsauftrag darf höchstens ' + maxOrderPages.toLocaleString('de-DE') + ' unterschiedliche Seiten ändern.');
 	return { pages: pages.size, writes };
 }
 
@@ -108,7 +109,7 @@ export async function prepareChanges(read, validateWrite, changes, onPageIssue, 
 		const werkzeug = compact ? 'sws-update-subject' : entry.werkzeug;
 		let args;
 		try {
-			args = compact ? entry : await validateWrite(werkzeug, entry.argumente);
+			args = compact ? entry : await validateWrite(werkzeug, entry.argumente, { prepareBatch: true });
 		} catch (error) {
 			const target = [entry.argumente.title, entry.argumente.id].find(value => typeof value === 'string' && value.trim());
 			const grund = localPageReason(error);
@@ -122,9 +123,12 @@ export async function prepareChanges(read, validateWrite, changes, onPageIssue, 
 			onPageIssue({ titel: args.id, schritt: 'Vorbereitung · ' + werkzeug, grund });
 			continue;
 		}
-		if (seen.some(plan => plan.werkzeug === werkzeug && isDeepStrictEqual(plan.argumente, args)))
-			throw new Error('Denselben Schreibvorgang nur einmal pro Freigabe vorlegen.');
-		seen.push({ werkzeug, argumente: args });
+		const parts = splitPageBatch(werkzeug, args);
+		for (const part of parts) {
+			if (seen.some(plan => plan.werkzeug === werkzeug && isDeepStrictEqual(plan.argumente, part)))
+				throw new Error('Denselben Schreibvorgang nur einmal pro Freigabe vorlegen.');
+			seen.push({ werkzeug, argumente: part });
+		}
 		if (werkzeug !== 'sws-update-subject') {
 			try {
 				if (werkzeug === schemaUpdateTool) {
@@ -134,16 +138,20 @@ export async function prepareChanges(read, validateWrite, changes, onPageIssue, 
 					const base = await read('get-revision', { revisionId: args.baseRevisionId });
 					if (base.pageId !== page.pageId) throw new PageIssue('Die Ausgangsrevision gehört nicht zur Schemaseite.');
 					const current = readSchemaRevision(base.revision);
-					const updated = mergeSchemaFields(current, args.propertyDefinitions);
+					const updated = mergeSchemaFields(current, args.propertyDefinitions, args.nodeField);
 					plans.push({ werkzeug, argumente: args, pageTitles: [page.title], schemaPageId: page.pageId, url: page.url,
 						writeCount: 1, diff: { Schema: page.title, Ausgangsrevision: args.baseRevisionId,
 							Schemafelder: fieldDiff(current.propertyDefinitions, updated.propertyDefinitions),
+							...(args.nodeField !== undefined ? { Knotenzusatzfeld: { bisher: current.nodeField ?? null,
+								vorgesehen: updated.nodeField ?? null } } : {}),
 							Bearbeitungskommentar: args.comment } });
 					continue;
 				}
-				const pageTitles = await targets(read, werkzeug, args);
-				const writeCount = args.moves?.length ?? args.titles?.length ?? args.files?.length ?? 1;
-				plans.push({ werkzeug, argumente: args, pageTitles, writeCount });
+				for (const part of parts) {
+					const pageTitles = await targets(read, werkzeug, part);
+					const writeCount = part.moves?.length ?? part.titles?.length ?? part.files?.length ?? 1;
+					plans.push({ werkzeug, argumente: part, pageTitles, writeCount });
+				}
 			} catch (error) {
 				const grund = localPageReason(error);
 				const titel = args.title ?? args.id ?? (args.pageId ? 'Seiten-ID ' + args.pageId : undefined);
@@ -274,7 +282,7 @@ export async function verifySchemaWrite(read, saved, plan) {
 		current.revision?.revisionId !== revisionId ||
 		(revisionId !== args.baseRevisionId && current.revision.parentId !== args.baseRevisionId))
 		throw new PageIssue('Die zurückgelesene Schemarevision folgt nicht auf die freigegebene Ausgangsrevision.');
-	const expected = mergeSchemaFields(readSchemaRevision(base.revision), args.propertyDefinitions);
+	const expected = mergeSchemaFields(readSchemaRevision(base.revision), args.propertyDefinitions, args.nodeField);
 	if (!isDeepStrictEqual(readSchemaRevision(current.revision), expected))
 		throw new PageIssue('Die gespeicherten Schemafelder weichen von der Freigabe ab.');
 	return { status: 'bestaetigt', revisionId, ...(revisionId === args.baseRevisionId ? { unveraendert: true } : {}) };

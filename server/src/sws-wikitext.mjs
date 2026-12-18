@@ -4,7 +4,8 @@ export const swsWikitextGuide = [
 	'Verwende im Wikitext #sws-value zum Anzeigen gespeicherter Werte und #sws-table für Tabellen.',
 	'Verwende {{#sws-set:Einordnungsname=Wert}} für eine Seiteneinordnung. Der Aufruf gilt für die Seite, die ihn enthält oder per Vorlage einbindet.',
 	'Der Aufruf ist standardmäßig unsichtbar. |show zeigt den Wert gemäß Datentyp, |show|nolink ohne Link.',
-	'Lies vorhandene Einordnungen und ihre Datentypen mit sws-read-classifications. Eine Einordnung braucht keine SWS-Entität.',
+	'Lies vorhandene SWS-Seiteneinordnungen und ihre Datentypen mit sws-read-classifications. Eine solche Einordnung braucht keine SWS-Entität. Class-Zuordnungen sind davon unabhängig.',
+	'Ab SWS 0.10 kann {{#sws-set-node:Feldname}} ein vorhandenes #sws-set-Feld als Knotenzusatz-Fallback auswählen; der normale #sws-set-Aufruf setzt weiterhin den Wert. Ein leeres Feld erzeugt keinen Zusatz.',
 	'Verwende create-page oder update-page an der Wikitext-Quelle. Gib für die Rückleseprüfung swsSetCheck.pairs an. Für eine Vorlage setze title auf eine einbindende Wikiseite.',
 ].join(' ');
 

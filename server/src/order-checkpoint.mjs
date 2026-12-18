@@ -17,7 +17,10 @@ export const checkpointPacket = {
 };
 
 export function updateCheckpoint(previous, replacement, packet) {
-	const data = replacement ?? previous ?? {};
+	// A combined update must append to the confirmed list rather than replace it.
+	const data = packet ? { ...previous, ...replacement } : replacement ?? previous ?? {};
+	if (packet && replacement && Object.hasOwn(replacement, packet.liste))
+		throw new Error('Die Arbeitsliste beim Speichern eines Pakets nicht gleichzeitig ersetzen.');
 	if (!packet) return data;
 	const { liste, offset, eintraege } = packet;
 	const current = Object.hasOwn(data, liste) ? data[liste] : [];

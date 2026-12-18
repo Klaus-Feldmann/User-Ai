@@ -14,6 +14,7 @@ function fieldChanges(diff = {}) {
 		const label = entry.vorgesehen?.labels?.de ?? entry.bisher?.labels?.de;
 		changes.push('  ' + (label ? label + ' (' + key + ')' : key));
 	}
+	if (diff.Knotenzusatzfeld) add('Knotenzusatzfeld', diff.Knotenzusatzfeld);
 	for (const key of ['Benennung', 'Kurzbeschreibung']) {
 		const entry = diff.Vorschau?.[key];
 		if (entry && !entry.beibehalten) add(key, entry);

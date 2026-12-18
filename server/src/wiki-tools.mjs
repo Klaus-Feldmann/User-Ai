@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { swsSetCheckSchema, swsWikitextGuide } from './sws-wikitext.mjs';
 import { fileInformation, managementHandlers, managementTools } from './wiki-management.mjs';
+import { maxPageBatch } from './page-batches.mjs';
+import { rateLimitCode } from './wiki-rate-limit.mjs';
 import { mergeSchemaFields, readSchemaRevision, schemaContentModel, schemaUpdateTool } from './sws-schema-write.mjs';
 
 const text = { type: 'string', minLength: 1 };
@@ -226,6 +228,30 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 		tool('get-page-by-id', 'Read title and revision metadata for a page ID. Set includeSource to also read its own wikitext without following redirects.',
 			{ pageId: id, includeSource: { type: 'boolean' } }, ['pageId'],
 			({ pageId, includeSource = false }) => readPage({ pageId, metadataOnly: !includeSource, followRedirects: false })),
+		tool('get-page-properties', 'Read stored MediaWiki page properties (page_props) as exposed by the authenticated pageprops API, without following redirects. Use title or pageId. Optionally select exact property names or filter by a literal prefix, e.g. sws- or sws-node-key-. Returns the page revision ID and stored property names and values; they are parser/index metadata and may be stale. For SWS compare sws-class-revision with revisionId. Does not expose SQL, raw table access or sort keys.', {
+			title: { ...text, maxLength: 255, pattern: '^[^|]+$' },
+			pageId: { ...id, maximum: Number.MAX_SAFE_INTEGER },
+			prefix: { ...text, maxLength: 255 },
+			propertyNames: { type: 'array', minItems: 1, maxItems: 50, uniqueItems: true,
+				items: { ...text, maxLength: 255, pattern: '^[^|]+$' } },
+		}, [], async ({ title, pageId, prefix, propertyNames }) => {
+			const response = await action({ action: 'query', prop: 'info|pageprops', inprop: 'url',
+				intestactions: 'read', intestactionsdetail: 'boolean',
+				...(pageId === undefined ? { titles: title } : { pageids: pageId }),
+				...(propertyNames ? { ppprop: propertyNames.join('|') } : {}),
+			});
+			const page = pageFrom(response);
+			if (page.actions?.read !== true) throw wikiError('Wiki page is not confirmed readable.', 403);
+			if (response.continue !== undefined) throw wikiError('Page properties exceed the response limit; select exact property names.', 502);
+			if (!Number.isSafeInteger(page.lastrevid) || page.lastrevid < 1)
+				throw wikiError('Page property revision could not be verified.', 502);
+			const raw = page.pageprops ?? {};
+			if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+				throw wikiError('Unexpected page properties response.', 502);
+			return { ...pageView(page), revisionId: page.lastrevid, properties: Object.fromEntries(
+				Object.entries(raw).filter(([key]) => (prefix === undefined || key.startsWith(prefix)) &&
+					(!propertyNames || propertyNames.includes(key)))) };
+		}, { oneOf: [{ required: ['title'] }, { required: ['pageId'] }] }),
 		tool('get-template-documentation', 'Read the /Doku subpage of a template unless a different documentation title is provided.', {
 			template: text, documentationTitle: text,
 		}, ['template'], async ({ template, documentationTitle }) => {
@@ -302,21 +328,71 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 			const pages = [...(response.query?.pages ?? [])].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
 			return { matches: pages.map(pageView), nextCursor: nextCursor(response, 'gsroffset') };
 		}),
-		tool('get-category-members', 'List a category’s members. Pass nextCursor unchanged as continueFrom to fetch more.', {
+		tool('get-category-members', 'List native category members without depending on Class. Optionally select a member group and count actual direct indexed memberships by reading every continuation page (includeCounts). Counts are null if the bounded count is incomplete. includeChildCounts also counts listed subcategories; includeStoredCounts reads the native cached categoryinfo totals separately for diagnosis. Counts are not recursive. Use class-read-members with type category, when available, for structured groups, readable direct counts and SWS supplements. Pass nextCursor unchanged as continueFrom.', {
 			category: text, limit, continueFrom: cursor, namespaces,
-		}, ['category'], async ({ category, limit = 20, continueFrom, namespaces }) => {
+			group: { type: 'string', enum: ['all', 'subcategories', 'pages', 'files'] },
+			includeCounts: { type: 'boolean' }, includeChildCounts: { type: 'boolean' }, includeStoredCounts: { type: 'boolean' },
+		}, ['category'], async ({ category, limit = 20, continueFrom, namespaces, group = 'all', includeCounts = false, includeChildCounts = false, includeStoredCounts = false }) => {
 			const continuation = continuationArgs(continueFrom, 'gcmcontinue');
 			const named = await action({ action: 'query', titles: category });
 			const title = named.query?.pages?.[0]?.ns === 14 ? category : 'Category:' + category;
+			const types = { subcategories: 'subcat', pages: 'page', files: 'file' };
 			const response = await action({
 				action: 'query', generator: 'categorymembers', gcmtitle: title, gcmlimit: limit, prop: 'info', inprop: 'url',
 				...continuation,
+				...(group !== 'all' ? { gcmtype: types[group] } : {}),
 				...(namespaces ? { gcmnamespace: namespaces.join('|') } : {}),
 			});
-			return { members: (response.query?.pages ?? []).map((p) => ({
+			const members = (response.query?.pages ?? []).map(p => ({
 				...pageView(p), namespace: p.ns,
-			})), nextCursor: nextCursor(response, 'gcmcontinue') };
+			}));
+			const result = { members, nextCursor: nextCursor(response, 'gcmcontinue') };
+			if (includeCounts || includeChildCounts) {
+				// Count the index itself, rather than trusting cached categoryinfo totals.
+				// Bound work across all requested nodes. An incomplete read never appears as zero.
+				let remaining = 20000;
+				const deadline = Date.now() + 12000;
+				async function countDirect(target) {
+					const totals = { subassignments: 0, pages: 0, files: 0 };
+					const seen = new Set(), cursors = new Set();
+					let cont = {};
+					do {
+						if (remaining <= 0 || Date.now() >= deadline) return null;
+						const batch = await action({action:'query', list:'categorymembers', cmtitle:target,
+							cmprop:'ids|title', cmlimit:Math.min(500, remaining), ...cont});
+						const rows = batch.query?.categorymembers;
+						if (!Array.isArray(rows)) throw wikiError('Unconfirmed category count response.',502);
+						for (const row of rows) {
+							if (!Number.isSafeInteger(row.ns) || row.ns < 0 || !Number.isSafeInteger(row.pageid) || row.pageid <= 0) throw wikiError('Unconfirmed category member namespace or ID.',502);
+							const key = row.ns === 14 ? 'subassignments' : row.ns === 6 ? 'files' : 'pages';
+							if (seen.has(row.pageid)) return null;
+							seen.add(row.pageid); totals[key]++; remaining--;
+						}
+						cont = batch.continue && validContinuation(batch.continue,'cmcontinue') ? batch.continue : null;
+						if (batch.continue && !cont) throw wikiError('Unexpected category count continuation.',502);
+						if (cont) {
+							const key=JSON.stringify(cont);
+							if (cursors.has(key)) return null;
+							cursors.add(key);
+						}
+					} while(cont);
+					return totals;
+				}
+				result.memberCounts = await countDirect(title);
+				result.countSource = 'categorymembers';
+				if (includeChildCounts) for (const member of members) {
+					if (member.namespace === 14) member.memberCounts = await countDirect(member.title);
+				}
+			}
+			if (includeStoredCounts) {
+				const data = await action({action:'query', prop:'categoryinfo', titles:title});
+				const info = data.query?.pages?.[0]?.categoryinfo;
+				result.storedMemberCounts = info && [info.subcats,info.pages,info.files].every(x=>Number.isSafeInteger(x)&&x>=0)
+					? {subassignments:info.subcats,pages:info.pages,files:info.files} : null;
+			}
+			return result;
 		}),
+
 		tool('get-page-history', 'List recent revisions of a page with users, timestamps and edit summaries.', {
 			title: text, limit, continueFrom: cursor,
 		}, ['title'], async ({ title, limit = 10, continueFrom }) => {
@@ -471,7 +547,7 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 		if (page.title !== args.title || page.revision.revisionId !== args.baseRevisionId)
 			throw wikiError('The schema revision changed.', 409);
 		const current = readSchemaRevision(page.revision);
-		const updated = mergeSchemaFields(current, args.propertyDefinitions);
+		const updated = mergeSchemaFields(current, args.propertyDefinitions, args.nodeField);
 		if (isDeepStrictEqual(current, updated))
 			return { title: page.title, pageId: page.pageId, revisionId: args.baseRevisionId, noChange: true };
 		return edit({ ...args, source: JSON.stringify(updated) }, false, args.schemaPageId);
@@ -529,7 +605,7 @@ export function wikiTools(action, { allowPageWrites = false, actorId, fileDirect
 					continue;
 				}
 				const blocked = ['userai-connection-required', 'mwoauth-invalid-authorization',
-					'badtoken', 'assertuserfailed'].includes(error.code);
+					'badtoken', 'assertuserfailed', rateLimitCode].includes(error.code);
 				results.push({ ...page, status: blocked ? 'refused' : 'unconfirmed',
 					...(blocked ? { code: error.code } : {}) });
 				stopped = true;
@@ -551,17 +627,19 @@ export function wikiPageWriteTools(edit, deletePages, handlers, filesEnabled, up
 		tool('update-page', 'Replace the wikitext of an existing page using the revision ID obtained when reading the page. ' + swsWikitextGuide, {
 			...editFields, baseRevisionId: id,
 		}, ['title', 'source', 'comment', 'baseRevisionId'], (args) => edit(args, false), { write: true }),
-		tool(schemaUpdateTool, 'Add or replace field definitions on an existing SWS schema, with an approved UAI order. ' +
-			'Read the editable schema page first with get-page. Use its exact title and revision and supply the complete definition for each field being changed.', {
+		tool(schemaUpdateTool, 'Add or replace field definitions or select the node supplement field on an existing SWS schema, with an approved UAI order. ' +
+			'Read the editable schema page first with get-page. Use its exact title and revision. Supply the complete definition for each field being changed; nodeField selects an existing exact field key of an eligible type (not wikitext, wikitextValue, image or relation); null clears the selection. Omission preserves it, and an incompatible field type change is refused.', {
 			title: { ...text, pattern: '^[^|]+$' },
 			baseRevisionId: id,
 			comment: text,
+			nodeField: { type: ['string', 'null'], minLength: 1, maxLength: 255, description: 'One exact field key for the node supplement; null removes the selection; omission preserves it.' },
 			propertyDefinitions: { type: 'object', minProperties: 1,
 				additionalProperties: { type: 'object', required: ['type'],
 					properties: { type: text }, additionalProperties: true } },
-		}, ['title', 'baseRevisionId', 'comment', 'propertyDefinitions'], (args) => updateSchema(args), { write: true }),
-		tool('delete-pages', 'Delete one explicit list of wiki pages in a single approval. No title patterns or redirect targets. Review every title before approving.', {
-			titles: { type: 'array', minItems: 1, maxItems: 25, uniqueItems: true, items: {
+		}, ['title', 'baseRevisionId', 'comment'], (args) => updateSchema(args), { write: true,
+			anyOf: [{ required: ['propertyDefinitions'] }, { required: ['nodeField'] }] }),
+		tool('delete-pages', 'Delete one explicit list of wiki pages in a single approval. No title patterns or redirect targets. Review every title before approving. Maximum ' + maxPageBatch + ' titles per call.', {
+			titles: { type: 'array', minItems: 1, maxItems: maxPageBatch, uniqueItems: true, items: {
 				type: 'string', minLength: 1, maxLength: 255, pattern: '^[^|]+$',
 			} },
 			reason: { type: 'string', minLength: 1, maxLength: 255 },

@@ -12,6 +12,7 @@ test('review uses the advertised operation and reports the wiki deletion result'
 	const client = { loadCatalog: async () => catalog,
 		invoke: async () => ({ actorId: 7, catalogVersion: 1, progressEnabled: true }),
 		coreAction: async parameters => {
+			if (parameters.meta === 'siteinfo') return { query: { extensions: [] } };
 			assert.deepEqual(parameters, { action: 'userai', operation: 'clear-reviewed-report',
 				task: 'Sophos · Auftrag 6', reporttoken: 'token', summary: 'Bericht' });
 			return { userai: { version: 1, cleared } };

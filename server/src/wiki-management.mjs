@@ -1,22 +1,24 @@
 import { constants } from 'node:fs';
 import { open, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { maxPageBatch, overlappingMoves } from './page-batches.mjs';
+import { rateLimitCode } from './wiki-rate-limit.mjs';
 
 const maxFileBytes = 20 * 1024 * 1024;
 const pageTitle = { type: 'string', minLength: 1, maxLength: 255, pattern: '^[^|]+$' };
 const fileName = { type: 'string', minLength: 1, maxLength: 255, pattern: '^[^/\\\\:|]+$' };
 const reason = { type: 'string', minLength: 1, maxLength: 255 };
 const object = (properties, required) => ({ type: 'object', additionalProperties: false, properties, required });
-const batch = (items) => ({ type: 'array', minItems: 1, maxItems: 25, uniqueItems: true, items });
+const batch = (items, maxItems = 25) => ({ type: 'array', minItems: 1, maxItems, uniqueItems: true, items });
 
 export function managementTools(tool, handlers = {}, { filesEnabled = false } = {}) {
 	const tools = [
-		tool('move-pages', 'Move the explicitly listed source pages to their respective destinations. The default is to leave a redirect. Each item must have a distinct source and destination.', {
-			moves: batch(object({ from: pageTitle, to: pageTitle, leaveRedirect: { type: 'boolean' } }, ['from', 'to'])),
+		tool('move-pages', 'Move the explicitly listed source pages to their respective destinations. The default is to leave a redirect. Each item must have a distinct source and destination. Maximum ' + maxPageBatch + ' moves per call.', {
+			moves: batch(object({ from: pageTitle, to: pageTitle, leaveRedirect: { type: 'boolean' } }, ['from', 'to']), maxPageBatch),
 			reason,
 		}, ['moves', 'reason'], (args) => handlers.move(args), { write: true }),
-		tool('undelete-pages', 'Restore the explicitly listed deleted pages. Restores their archived revisions. If a title exists again, MediaWiki may merge the restored history.', {
-			titles: batch(pageTitle), reason,
+		tool('undelete-pages', 'Restore the explicitly listed deleted pages. Restores their archived revisions. If a title exists again, MediaWiki may merge the restored history. Maximum ' + maxPageBatch + ' titles per call.', {
+			titles: batch(pageTitle, maxPageBatch), reason,
 		}, ['titles', 'reason'], (args) => handlers.undelete(args), { write: true }),
 	];
 	if (filesEnabled) {
@@ -67,6 +69,11 @@ export function managementHandlers({ action, authenticated, directory, fetchFile
 				results.push({ ...target, ...await operate(item) });
 			} catch (error) {
 				const code = error.code;
+				if (code === rateLimitCode) {
+					results.push({ ...target, status: 'refused', code });
+					stopped = true;
+					continue;
+				}
 				if (stableErrors.has(code) || [400, 404, 409, 413].includes(error.status)) {
 					results.push({ ...target, status: 'refused', ...(stableErrors.has(code) ? { code } : {}) });
 					continue;
@@ -82,8 +89,7 @@ export function managementHandlers({ action, authenticated, directory, fetchFile
 	return {
 		async move({ moves, reason }) {
 			// A batch contains independent moves. Avoid source/destination overlap or duplicate targets.
-			const keys = moves.flatMap(({ from, to }) => [from, to]).map((title) => title.replaceAll('_', ' ').trim());
-			if (new Set(keys).size !== keys.length) throw Object.assign(new Error('Overlapping moves.'), { status: 400 });
+			if (overlappingMoves(moves)) throw Object.assign(new Error('Overlapping moves.'), { status: 400 });
 			const auth = await authenticated();
 			return run(moves, ({ from, to }) => ({ from, to }), async ({ from, to, leaveRedirect = true }) => {
 				const target = await action({ action: 'query', titles: to, prop: 'info' });
