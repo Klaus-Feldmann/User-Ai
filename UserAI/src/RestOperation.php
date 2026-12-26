@@ -14,6 +14,7 @@ use MediaWiki\Rest\HttpException;
 final class RestOperation {
 
 	public const OPERATIONS = [
+		'schema-table' => [ 'sws-read-table', true, 'newGetSavedSchemaTableApi' ],
 		'subject-rest' => [ 'sws-get-subject', true, 'newGetSubjectApi' ],
 		'search-subjects' => [ 'sws-search-subjects', true, 'newGetSubjectLabelsApi' ],
 		'create-main-subject' => [ 'sws-create-subject', false, 'newCreateMainSubjectApi' ],
@@ -42,20 +43,23 @@ final class RestOperation {
 		if ( !ExtensionRegistry::getInstance()->isLoaded( 'SemanticWikiSchema' ) ) {
 			throw new HttpException( 'Semantic WikiSchema is unavailable.', 503 );
 		}
+		if ( !( self::OPERATIONS[$operation][1] ?? false ) ) {
+			throw new HttpException( 'Write operation must be implemented in the UserAI order engine.', 403 );
+		}
 		if ( $operation === 'update-subject' && !defined( ReplaceSubjectApi::class . '::SUPPORTS_BASE_REVISION' ) ) {
 			throw new HttpException( 'The compatible SWS revision guard is unavailable.', 503 );
 		}
 		if ( $operation === 'sparql-query' || $operation === 'cypher-query' ) {
-			$sws = SWSExtension::getInstance();
-			$configured = $operation === 'sparql-query'
-				? $sws->getFirstSparqlPlugin() !== null
-				: $sws->getNeo4jPlugin() !== null;
+			$configured = ToolCatalog::backendConfigured( $operation === 'sparql-query' ? 'sparql' : 'cypher' );
 			if ( !$configured ) {
 				throw new HttpException( 'The requested SWS graph backend is not configured.', 503 );
 			}
 		}
 
 		[ , , $factory ] = self::OPERATIONS[$operation];
+		if ( !method_exists( SWSExtension::class, $factory ) ) {
+			throw new HttpException( 'The compatible SWS operation is unavailable.', 503 );
+		}
 		return SWSExtension::$factory();
 	}
 }

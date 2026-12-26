@@ -18,14 +18,45 @@ export function mediaWikiTransport({ actionUrl, restUrl, fetch: authenticatedFet
 		if (!response.ok) {
 			const error = new Error(value?.message ?? value?.error ?? `MediaWiki HTTP ${response.status}`);
 			error.status = response.status;
+			error.code = value?.error?.code ?? value?.errors?.[0]?.code;
 			throw error;
 		}
 		if (value === null) throw new Error('MediaWiki returned no JSON response');
 		return value;
 	}
 
-	function action(parameters) {
-		return read(actionEndpoint, { method: 'POST', body: new URLSearchParams({ format: 'json', ...parameters }) });
+	function action(parameters, file) {
+		const fields = { format: 'json', ...parameters };
+		if (!file) return read(actionEndpoint, { method: 'POST', body: new URLSearchParams(fields) });
+		const form = new FormData();
+		for (const [name, value] of Object.entries(fields)) form.set(name, String(value));
+		form.set('file', new Blob([file.bytes]), file.name);
+		return read(actionEndpoint, { method: 'POST', body: form });
+	}
+
+	async function download(url, maxBytes) {
+		const target = new URL(url, actionEndpoint);
+		if (target.origin !== actionEndpoint.origin || target.username || target.password) {
+			throw Object.assign(new Error('File is hosted outside the configured wiki.'), { status: 400 });
+		}
+		const response = await authenticatedFetch(target, { method: 'GET', redirect: 'error' });
+		if (!response.ok || !response.body) {
+			throw Object.assign(new Error('File could not be downloaded.'), { status: response.status });
+		}
+		const reader = response.body.getReader();
+		const chunks = [];
+		let size = 0;
+		try {
+			while (true) {
+				const { value, done } = await reader.read();
+				if (done) return Buffer.concat(chunks, size);
+				size += value.byteLength;
+				if (size > maxBytes) throw Object.assign(new Error('File exceeds the size limit.'), { status: 413 });
+				chunks.push(value);
+			}
+		} finally {
+			await reader.cancel();
+		}
 	}
 
 	async function rest({ path, method, query, body, csrf }) {
@@ -47,5 +78,5 @@ export function mediaWikiTransport({ actionUrl, restUrl, fetch: authenticatedFet
 		return read(endpoint, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
 	}
 
-	return { action, rest };
+	return { action, rest, download };
 }

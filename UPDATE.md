@@ -1,13 +1,44 @@
-# UAI 0.3.4-beta · SPARQL-Feldsuche
+# Upgrade User AI to 0.6.0
 
-## Installation
+[Deutsch](UPDATE.de.md) · [First installation](README.md#first-installation)
 
-1. Auf dem MediaWiki-Server den installierten Ordner `extensions/UserAI` sichern und durch `UserAI` aus diesem Paket ersetzen. Die Erweiterung meldet Version `0.3.4-beta`. Eine Datenbankmigration oder Neuindexierung ist für dieses Update nicht erforderlich.
-2. Auf dem Rechner des MCP-Servers `./server/update.sh "/Pfad/zum/installierten/server"` aus dem entpackten Paket ausführen. Das Skript sichert die bisherige Serverversion. Danach ChatGPT neu starten.
+The previous public release (0.3.4-beta) uses a local order engine and legacy tool catalogue. UAI 0.6.0 instead maintains the catalogue and order data in the wiki. We recommend clean software replacement **without deleting existing database tables**.
 
-## Live-Test
+## Previous public 0.3.4-beta / older UAI installations
 
-- Für den Vergleich `sws-query-entities` im Vorlagenschema nach `Kurzbeschreibung contains Hinweisbaustein` erst mit `strategy: graph` und dann mit `strategy: scan` aufrufen. Bei `scan` bis zum letzten Cursor fortsetzen und die gefundenen Entitätskennungen vergleichen. `inspected` und `elapsedMs` je Aufruf erfassen.
-- Dasselbe Verfahren mit einem Textfeld eines anderen Schemas prüfen. Auf AufEinWort eignet sich `Geburtsort contains Kues` im Personenschema.
-- Einen beliebigen Suchbegriff prüfen, der im gewählten Feld fehlt. Ein leeres Graphergebnis belegt nur, dass der Graph keine überprüfbaren Kandidaten geliefert hat. Eine vollständige Aussage setzt den Schema-Durchlauf voraus.
-- Einen bestehenden, kürzlich geänderten Feldwert über beide Wege vergleichen. Der Graph kann Änderungen verzögert enthalten. UAI prüft jeden zurückgegebenen Kandidaten am veröffentlichten Wert.
+1. Complete or stop all active orders and review any uncertain write results. Close the local AI client and stop the former adapter. Back up the whole wiki database, LocalSettings.php, the old extension, old adapter including private settings and local order records, and the client's connector configuration. Preserve the old UnlinkedWikibase cache first if SWS/WBB is also being migrated.
+2. While the wiki is offline for edits, move the old UserAI directory out of the web root and replace it with the complete new directory. Keep the existing UAI loader and supervisor/assistant assignments; do not activate both versions. Existing pages, account IDs, OAuth consumer registration, user-written profiles and native rights remain yours.
+3. Reconcile deliberately configured old UAI groups: convert relevant custom `uai-move` permissions/rate-limit and explicit assignments to `uai-editor`, remove obsolete `uai-reader` assignments where no independent use remains. Assign only authorized users; UAI does not automatically grant the new group. The OAuth editpage grant must be permitted for planned page writes. Do not remove independent integrations or ordinary native user rights. Review the current [example configuration](UserAI/LocalSettings.example.php).
+4. Run the native MediaWiki updater and rebuild localization in the MediaWiki root:
+
+   ```sh
+   php maintenance/run.php update
+   php maintenance/run.php rebuildLocalisationCache --force
+   ```
+
+   The updater adds the new order, archive and event tables and additional fields. It preserves old wiki-side review UUIDs, text, statuses, progress and connection records. Duplicate order numbers are remapped to unique wiki-wide numbers with a logged migration event, and the global counter continues from the highest issued number. Missing historic decision timestamps are not invented. Old local plans/results are **not** turned into new executable orders; retain the old local store as an archive. If an order has an uncertain outcome, verify the affected wiki revision before making a new order. Stop on any updater error. An original SAI installation with physical `sai_*` tables needs the separate historical migration; never run it blindly on UAI tables.
+5. On the local client machine make a fresh adapter installation into an unused directory, e.g.:
+
+   ```sh
+   ./install.command --target "$HOME/Applications/UserAI-0.6.0" \
+      --previous "$HOME/Applications/UserAI" --connector userai --replace-connector
+   ```
+
+   Replace both paths and the connector name with the actual installation. Add `--allow-page-writes` only for planned use of approved orders. The old directory is neither deleted nor executed. The installer imports recognized OAuth configuration values from the explicitly chosen `private/connection.json`; it does not copy old executable files, token/approval files, local order data or legacy direct-write settings. It backs up and replaces only the selected ordinary connector stanza. If configuration was stored in a custom launcher instead, use the normal installation prompts and enter the values manually. For clients without Codex configuration, use the [manual adapter configuration](server/README.md).
+6. Restart persistent wiki PHP/worker processes, resume web access, restart the client and reconnect. Authorize the same assistant account again. Verify read-only access, editor status, the tool inventory and a small separately approved test order. Old connection approval may be kept in the database historically, but new local authentication requires a new connection.
+
+If the migration fails after database changes, restore the coordinated pre-upgrade backup of database, configuration and code before reinstating the old software. Do not simply switch the old extension back onto changed tables. Retain the old adapter backup until verified.
+
+## From 0.6.0-alpha.14
+
+Replace the extension directory with 0.6.0 and reconnect. No database update or new configuration is needed from that exact version. The generic adapter 0.5.0-alpha.1 already supports its catalogue. To synchronize version labels, update the local adapter to 0.5.0:
+
+```sh
+bash server/update.sh "/path/to/installed/server"
+```
+
+Close the client first; the script stages the new source and npm dependencies, preserves a backup, and leaves the private launcher configuration untouched. Restart the client. A clean installation is optional for this already-generic adapter.
+
+## Tested scope
+
+The real previous public SQL/data path was tested on isolated MediaWiki 1.47/MariaDB: two old reports with colliding order numbers, confirmed report text/UUID/status, progress, preserved connection rows, global number and one migration-event record. Repeat updater checks and fresh installation passed. Only the old fixture's invalid version constraint `>= 1.47.0-wmf.24` was changed temporarily to let it load on the stable 1.47.0 core; no old SQL or PHP logic was altered. The local installer was tested separately with synthetic configuration, real npm installation and stdio startup. A new real browser OAuth authorization was not performed in this disposable fixture.

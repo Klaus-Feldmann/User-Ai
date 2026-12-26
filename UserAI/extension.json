@@ -1,6 +1,7 @@
 {
   "name": "UserAI",
-	"version": "0.3.4-beta",
+  "version": "0.6.0",
+  "url": "https://www.mediawiki.org/wiki/Extension:User_AI",
   "author": [
     "Klaus Feldmann / AufEinWort (Softwaredesign)",
     "ChatGPT/Sophos (Programmierung)"
@@ -9,7 +10,7 @@
   "license-name": "GPL-2.0-or-later",
   "type": "semantic",
   "requires": {
-    "MediaWiki": ">= 1.47.0-wmf.24",
+    "MediaWiki": ">= 1.47.0",
     "extensions": {
       "OAuth": "*"
     }
@@ -23,7 +24,9 @@
   },
   "ResourceModules": {
     "ext.userai.orderReview.styles": {
-      "styles": [ "resources/orderReview.css" ]
+      "styles": [
+        "resources/orderReview.css"
+      ]
     },
     "ext.userai.notice.styles": {
       "styles": [
@@ -63,6 +66,9 @@
     },
     "UserAIConnectionLifetimeHours": {
       "value": 2
+    },
+    "UserAIAllowExternalResearch": {
+      "value": true
     }
   },
   "manifest_version": 2,
@@ -177,6 +183,16 @@
       ]
     },
     {
+      "path": "/uai/v0/saved-schema-table",
+      "method": [
+        "GET"
+      ],
+      "factory": "AEWI\\UserAI\\RestOperation::newHandler",
+      "args": [
+        "schema-table"
+      ]
+    },
+    {
       "path": "/uai/v0/subject/{subjectId}",
       "method": [
         "GET"
@@ -201,7 +217,9 @@
   "url": "https://www.mediawiki.org/wiki/Extension:User_AI",
   "SpecialPages": {
     "UserAIOrderReview": "AEWI\\UserAI\\SpecialUserAIOrderReview",
-    "UserAIConnection": "AEWI\\UserAI\\SpecialUserAIConnection"
+    "UserAIOrderLog": "AEWI\\UserAI\\SpecialUserAIOrderLog",
+    "UserAIConnection": "AEWI\\UserAI\\SpecialUserAIConnection",
+    "UserAITools": "AEWI\\UserAI\\SpecialUserAITools"
   },
   "RateLimits": {
     "userai-connection": {
@@ -217,5 +235,18 @@
   },
   "ExtensionMessagesFiles": {
     "UserAIAlias": "i18n/UserAI.alias.php"
+  },
+  "AvailableRights": [
+    "userai-manage-orders"
+  ],
+  "GroupPermissions": {
+    "uai-editor": {
+      "userai-manage-orders": true
+    }
+  },
+  "GrantPermissions": {
+    "editpage": {
+      "userai-manage-orders": true
+    }
   }
 }

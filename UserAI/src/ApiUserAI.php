@@ -30,7 +30,8 @@ final class ApiUserAI extends ApiBase {
 	public const HANDSHAKE = [ 'connection-identity', 'connection-request', 'connection-claim' ];
 	private const REVIEW_OPERATIONS = [ 'order-review-create', 'order-review-status', 'order-review-stop' ];
 	private const VERSION = 1;
-	private const TOPICS = [ 'overview', 'sws', 'query', 'editing', 'authentication', 'backends' ];
+	private const INSPECTION_OPERATIONS = [ 'site-info', 'template-data', 'native-tool', 'order-tool' ];
+	private const TOPICS = [ 'overview', 'sws', 'query', 'editing', 'authentication', 'backends', 'search', 'wikitext', 'workflow' ];
 
 	public function execute(): void {
 		$this->getMain()->setCacheMode( 'private' );
@@ -50,7 +51,16 @@ final class ApiUserAI extends ApiBase {
 		if ( !ConnectionGate::permits( $config, $authority, $this->getRequest() ) ) {
 			$this->dieWithError( 'userai-connection-required', 'userai-connection-required' );
 		}
+		if ( in_array( $params['operation'], [ 'order-review-create', 'order-review-status', 'order-review-stop', 'next-order-number', 'clear-reviewed-report', 'save-progress' ], true ) ) {
+			$this->dieWithError( 'userai-denied', 'userai-denied' );
+		}
 		$hasSws = ExtensionRegistry::getInstance()->isLoaded( 'SemanticWikiSchema' );
+		$needsGroup = in_array( $params['operation'], [ 'context', 'catalog', 'order-tool' ], true ) ||
+			( $params['operation'] === 'native-tool' && in_array( $params['toolname'] ?? '', [ 'get-order-log', 'sws-get-upgrade-status' ], true ) );
+		$canManage = $needsGroup && OrderAccess::allowed( $authority );
+		if ( !$canManage && ( $params['operation'] === 'order-tool' || ( $params['operation'] === 'native-tool' && in_array( $params['toolname'] ?? '', [ 'get-order-log', 'sws-get-upgrade-status' ], true ) ) ) ) {
+			$this->dieWithError( 'userai-editor-required', 'userai-editor-required' );
+		}
 		switch ( $params['operation'] ) {
 			case 'order-review-create':
 			case 'order-review-status':
@@ -67,7 +77,7 @@ final class ApiUserAI extends ApiBase {
 					$this->dieWithError( 'userai-connection-required', 'userai-connection-required' );
 				}
 				if ( $params['operation'] === 'next-order-number' ) {
-					$reply = [ 'version' => self::VERSION, 'number' => ConnectionGate::store()->nextOrderNumber( $id ),
+					$reply = [ 'version' => self::VERSION, 'number' => ConnectionGate::store()->nextOrderNumber(),
 						'user' => $authority->getUser()->getName() ];
 					break;
 				}
@@ -96,41 +106,80 @@ final class ApiUserAI extends ApiBase {
 				$reply = [ 'version' => self::VERSION, 'updatedAt' => $updated ];
 				break;
 			case 'context':
+				$externalResearchAllowed = $config->get( 'UserAIAllowExternalResearch' ) === true;
 				$reply = [
 					'version' => self::VERSION,
 					'actorId' => $id,
 					'progressEnabled' => $config->get( 'UserAIRequireConnectionApproval' ),
-					'wikiOrderReview' => $config->get( 'UserAIRequireConnectionApproval' ),
+					'wikiOrderReview' => $canManage && $config->get( 'UserAIRequireConnectionApproval' ),
 					'orderDraftIntro' => true,
 					'namespaceEntityScan' => $hasSws,
 					'catalogVersion' => 1,
+					'searchNamespaces' => array_values( array_intersect(
+						MediaWikiServices::getInstance()->getSearchEngineConfig()->defaultNamespaces(),
+						array_keys( MediaWikiServices::getInstance()->getSearchEngineConfig()->searchableNamespaces() )
+					) ),
 					'helpTopics' => self::TOPICS,
 					'profile' => $this->readProfile( $hasSws ),
-					'tools' => [
-						[ 'name' => 'get-agent-context', 'operation' => 'context', 'readOnly' => true ],
-						[ 'name' => 'get-skill-topic', 'operation' => 'help', 'readOnly' => true, 'topics' => self::TOPICS ],
-						...( $hasSws ? [
-							[ 'name' => 'sws-get-subject', 'operation' => 'subject', 'readOnly' => true,
-								'requiredArguments' => [ 'id' ], 'revision' => 'published' ],
-							[ 'name' => 'sws-get-page-subjects', 'operation' => 'page-subjects', 'readOnly' => true,
-								'requiredArguments' => [ 'pageid' ] ],
-							[ 'name' => 'sws-list-schemas', 'operation' => 'schemas', 'readOnly' => true ],
-							[ 'name' => 'sws-get-schema', 'operation' => 'schema', 'readOnly' => true,
-								'requiredArguments' => [ 'name' ] ],
-							[ 'name' => 'sws-query-entities', 'operation' => 'query-entities', 'readOnly' => true,
-								'requiredArguments' => [ 'schema' ] ],
-							[ 'name' => 'sws-get-query-capabilities', 'operation' => 'backend-capabilities', 'readOnly' => true ],
-							...self::restTools(),
-						] : [] ),
-					],
-					'accessPolicy' => 'Access this wiki exclusively through UAI. Other access paths or external sources require separate, explicit supervisor approval for the specific access. Stop the task and report the tool, affected step and observed failure if a required UAI tool is missing or fails technically.',
+					'tools' => array_map( static fn ( $t ) => [
+						'name' => $t->name, 'readOnly' => $t->annotations->readOnlyHint ?? false
+					], json_decode( ToolCatalog::read( $hasSws, $canManage ), false, 512, JSON_THROW_ON_ERROR )->tools ),
+					'accessPolicy' => AccessPolicy::forExternalResearch( $externalResearchAllowed ),
+					'externalResearchAllowed' => $externalResearchAllowed,
 					'sourcePolicy' => $config->get( 'UserAISourcePolicy' ) ??
 						'Combine wiki full-text search, categories and structured data as appropriate. Cite the wiki pages or entities used. Verify known candidates directly when indexes may lag.',
-					'operations' => $hasSws ? [ 'context', 'help', 'catalog', 'profile-template', 'subject', 'page-subjects', 'page-entity-presence', ...self::SCHEMA_OPERATIONS ] : [ 'context', 'help', 'catalog', 'profile-template' ],
+					'operations' => $hasSws ? [ 'context', 'help', 'catalog', 'profile-template', ...self::INSPECTION_OPERATIONS, 'subject', 'page-subjects', 'page-entity-presence', ...( ClassificationReader::available() ? [ 'classifications' ] : [] ), ...self::SCHEMA_OPERATIONS ] : [ 'context', 'help', 'catalog', 'profile-template', ...self::INSPECTION_OPERATIONS ],
 				];
+				if ( !$canManage ) { $reply['operations'] = array_values( array_diff( $reply['operations'], [ 'order-tool' ] ) ); }
+				if ( $params['toolcatalog'] ) {
+					$reply['toolCatalog'] = ToolCatalog::read( $hasSws, $canManage, true );
+				}
+				break;
+			case 'native-tool':
+			case 'order-tool':
+				try {
+					$args = json_decode( $params['toolargs'] ?? '{}', false, 512, JSON_THROW_ON_ERROR );
+					if ( !is_object( $args ) ) { throw new \InvalidArgumentException( 'Arguments must be an object.' ); }
+					$name = $params['toolname'] ?? '';
+					if ( $params['operation'] === 'native-tool' ) {
+						$data = ( new NativeTools( $this->getContext() ) )->invoke( $name, $args );
+					} else {
+						$definitions = json_decode( ToolCatalog::read( $hasSws, $canManage ), false, 512, JSON_THROW_ON_ERROR )->tools;
+						$definition = null;
+						foreach ( $definitions as $candidate ) {
+							if ( $candidate->name === $name && ( $candidate->calls[0]->operation ?? '' ) === 'order-tool' ) { $definition = $candidate; break; }
+						}
+						if ( !$definition ) { throw new \InvalidArgumentException( 'Unknown order tool.' ); }
+						NativeTools::validate( $definition->inputSchema, $args );
+						$data = ( new OrderEngine( $this->getContext() ) )->invoke( $name, $args );
+					}
+				} catch ( \InvalidArgumentException | \JsonException $e ) {
+					$this->dieWithError( [ 'userai-badparams', $e->getMessage() ], 'badparams' );
+				} catch ( NativeApiFailure $e ) {
+					if ( $params['operation'] === 'native-tool' && in_array( $name, [ 'get-page', 'search-page', 'list-maintenance-pages', 'get-page-script-errors', 'get-page-parser-errors', 'get-page-chart-data', 'pprobe-get-page-tests', 'get-jsonconfig-status', 'wbb-get-wikidata-status', 'sws-get-data-view' ], true ) ) {
+						$this->dieWithError( 'userai-native-error', 'userai-native-error', [ 'mediaWikiDiagnostics' => $e->diagnostics ] );
+					}
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+				} catch ( \RuntimeException ) {
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+				}
+				$reply = [ 'version' => self::VERSION, 'data' => json_encode( $data, JSON_THROW_ON_ERROR ) ];
+				break;
+			case 'site-info':
+			case 'template-data':
+				$inspection = new WikiInspection( $this->getContext() );
+				try {
+					$data = $params['operation'] === 'site-info' ? $inspection->siteInfo() :
+						$inspection->templateData( $params['templatetitle'] ?? '', $params['templatelanguage'] ?? null );
+				} catch ( InvalidArgumentException $exception ) {
+					$this->dieWithError( [ 'apierror-badparams', $exception->getMessage() ], 'badparams' );
+				} catch ( \RuntimeException ) {
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+				}
+				$reply = [ 'version' => self::VERSION, 'data' => json_encode( $data, JSON_THROW_ON_ERROR ) ];
 				break;
 			case 'catalog':
-				$reply = [ 'version' => self::VERSION, 'data' => ToolCatalog::read( $hasSws ) ];
+				$reply = [ 'version' => self::VERSION, 'data' => ToolCatalog::read( $hasSws, $canManage ) ];
 				break;
 			case 'profile-template':
 				$text = file_get_contents( dirname( __DIR__ ) . '/help/profile.wikitext' );
@@ -155,6 +204,20 @@ final class ApiUserAI extends ApiBase {
 				SWSExtension::getInstance()->newGetPageSubjectsQuery( $presenter, $authority )->execute( $params['pageid'] );
 				$reply = [ 'version' => self::VERSION, 'data' => json_encode( $presenter->getJsonArray(), JSON_THROW_ON_ERROR ) ];
 				break;
+			case 'classifications':
+				if ( !$hasSws || !ClassificationReader::available() ) {
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+				}
+				try {
+					$data = ( new ClassificationReader() )->read( $authority, $params );
+				} catch ( InvalidArgumentException $exception ) {
+					$this->dieWithError( [ 'apierror-badparams', $exception->getMessage() ], 'badparams' );
+				}
+				if ( $data === null ) {
+					$this->dieWithError( 'apierror-missingtitle', 'missingtitle' );
+				}
+				$reply = [ 'version' => self::VERSION, 'data' => json_encode( $data, JSON_THROW_ON_ERROR ) ];
+				break;
 			case 'page-entity-presence':
 				if ( !$hasSws ) {
 					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
@@ -178,11 +241,10 @@ final class ApiUserAI extends ApiBase {
 				if ( !$hasSws ) {
 					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
 				}
-				$sws = SWSExtension::getInstance();
 				$reply = [
 					'version' => self::VERSION,
-					'cypher' => $sws->getNeo4jPlugin() === null ? 'not-configured' : 'configured',
-					'sparql' => $sws->getFirstSparqlPlugin() === null ? 'not-configured' : 'configured',
+					'cypher' => ToolCatalog::backendConfigured( 'cypher' ) ? 'configured' : 'not-configured',
+					'sparql' => ToolCatalog::backendConfigured( 'sparql' ) ? 'configured' : 'not-configured',
 				];
 				break;
 			case 'query-entities':
@@ -232,6 +294,15 @@ final class ApiUserAI extends ApiBase {
 				}
 			}
 			$row = $store->create( $id, $owner, $actor, $task, $phase, $text );
+			if ( isset( $row->blockingReview ) ) {
+				$blocking = $row->blockingReview;
+				return [
+					'version' => self::VERSION,
+					'status' => 'blocked',
+					'task' => $blocking->uaior_task,
+					'approvalUrl' => SpecialPage::getTitleFor( 'UserAIOrderReview', $blocking->uaior_id )->getCanonicalURL(),
+				];
+			}
 			if ( !$row ) {
 				$this->dieWithError( 'userai-order-review-unavailable', 'userai-order-review-unavailable' );
 			}
@@ -311,7 +382,10 @@ final class ApiUserAI extends ApiBase {
 
 	private static function restTools(): array {
 		$tools = [];
-		foreach ( RestOperation::OPERATIONS as $operation => [ $name, $readOnly ] ) {
+		foreach ( RestOperation::OPERATIONS as $operation => [ $name, $readOnly, $factory ] ) {
+			if ( !method_exists( SWSExtension::class, $factory ) ) {
+				continue;
+			}
 			$tools[] = [ 'name' => $name, 'operation' => $operation, 'readOnly' => $readOnly, 'transport' => 'rest' ];
 		}
 		return $tools;
@@ -490,7 +564,7 @@ final class ApiUserAI extends ApiBase {
 
 	public function getAllowedParams(): array {
 		return [
-			'operation' => [ self::PARAM_TYPE => [ ...self::HANDSHAKE, ...self::REVIEW_OPERATIONS, 'next-order-number', 'clear-reviewed-report', 'save-progress', 'context', 'help', 'catalog', 'profile-template', 'subject', 'page-subjects', 'page-entity-presence', ...self::SCHEMA_OPERATIONS ], self::PARAM_REQUIRED => true ],
+			'operation' => [ self::PARAM_TYPE => [ ...self::HANDSHAKE, ...self::REVIEW_OPERATIONS, 'next-order-number', 'clear-reviewed-report', 'save-progress', 'context', 'help', 'catalog', 'profile-template', ...self::INSPECTION_OPERATIONS, 'subject', 'page-subjects', 'page-entity-presence', 'classifications', ...self::SCHEMA_OPERATIONS ], self::PARAM_REQUIRED => true ],
 			'reviewtext' => [ self::PARAM_TYPE => 'string' ],
 			'reviewdraftreason' => [ self::PARAM_TYPE => 'string' ],
 			'reviewphase' => [ self::PARAM_TYPE => OrderReviewStore::PHASES ],
@@ -501,6 +575,16 @@ final class ApiUserAI extends ApiBase {
 			'topic' => [ self::PARAM_TYPE => self::TOPICS, self::PARAM_DFLT => 'overview' ],
 			'id' => [ self::PARAM_TYPE => 'string' ],
 			'name' => [ self::PARAM_TYPE => 'string' ],
+			'toolname' => [ self::PARAM_TYPE => 'string' ],
+			'toolcatalog' => [ self::PARAM_TYPE => 'boolean' ],
+			'toolargs' => [ self::PARAM_TYPE => 'string' ],
+			'templatetitle' => [ self::PARAM_TYPE => 'string' ],
+			'templatelanguage' => [ self::PARAM_TYPE => 'string' ],
+			'classificationtitle' => [ self::PARAM_TYPE => 'string' ],
+			'classificationvalue' => [ self::PARAM_TYPE => 'string' ],
+			'classificationlimit' => [
+				self::PARAM_TYPE => 'integer', self::PARAM_MIN => 1, self::PARAM_MAX => 100, self::PARAM_DFLT => 50,
+			],
 			'cursor' => [ self::PARAM_TYPE => 'string' ],
 			'entityquery' => [ self::PARAM_TYPE => 'string' ],
 			'entitypageids' => [ self::PARAM_TYPE => 'string' ],
@@ -511,6 +595,6 @@ final class ApiUserAI extends ApiBase {
 	public function isReadMode(): bool { return true; }
 
 	public function isWriteMode(): bool {
-		return in_array( $this->getRequest()->getVal( 'operation' ), [ 'next-order-number', 'clear-reviewed-report', 'save-progress', 'order-review-create', 'order-review-stop' ], true );
+		return in_array( $this->getRequest()->getVal( 'operation' ), [ 'order-tool', 'next-order-number', 'clear-reviewed-report', 'save-progress', 'order-review-create', 'order-review-stop' ], true );
 	}
 }

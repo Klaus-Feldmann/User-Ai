@@ -39,3 +39,31 @@
 .userai-review-actions button {
 	padding: 0.45em 0.75em;
 }
+
+/* Model counts are informational; color attracts attention, not a safety verdict. */
+.userai-review-models {
+	margin-block: 0.4em 0.75em;
+}
+
+.userai-review-model {
+	font-weight: 600;
+	white-space: nowrap;
+	padding-inline: 0.2em;
+	color: var( --color-base, inherit );
+}
+
+.userai-review-model-neutral {
+	background-color: var( --background-color-neutral-subtle, transparent );
+}
+
+.userai-review-model-code {
+	background-color: var( --background-color-destructive-subtle, transparent );
+}
+
+.userai-review-model-style {
+	background-color: var( --background-color-warning-subtle, transparent );
+}
+
+.userai-review-model-data {
+	background-color: var( --background-color-progressive-subtle, transparent );
+}

@@ -1,0 +1,26 @@
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+test('no fixed wiki tools; discover and forward an arbitrary wiki catalog tool', {timeout:8000},async t=>{
+ const child=spawn(process.execPath,[fileURLToPath(new URL('../fixtures/adapter-fixture.mjs',import.meta.url))],{stdio:['pipe','pipe','pipe']});
+ t.after(()=>child.kill());
+ let id=0; const pending=new Map();
+ createInterface({input:child.stdout}).on('line',line=>{ const msg=JSON.parse(line); pending.get(msg.id)?.(msg);pending.delete(msg.id); });
+ const send=m=>child.stdin.write(JSON.stringify({jsonrpc:'2.0',...m})+'\n');
+ const rpc=(method,params={})=>new Promise(resolve=>{pending.set(++id,resolve);send({id,method,params});});
+ const initialized=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'test',version:'1'}});
+ assert.equal(initialized.result.serverInfo.version,'0.5.0');
+ send({method:'notifications/initialized'});
+ const list=async()=> (await rpc('tools/list')).result.tools;
+ const call=async(name,args={})=>(await rpc('tools/call',{name,arguments:args})).result;
+ assert.deepEqual((await list()).map(t=>t.name).sort(),['uai-call','uai-connect']);
+ assert.ok((await call('uai-call')).isError);
+ assert.equal((await call('uai-connect')).structuredContent.connected,true);
+ const fixture=(await list()).find(t=>t.name==='fixture-tool');
+ assert.equal(fixture.description,'Description entirely from wiki fixture.');
+ assert.deepEqual((await call('fixture-tool',{word:'abc'})).structuredContent,{echo:'abc'});
+ assert.ok((await call('uai-call',{tool:'fixture-tool',arguments:{wrong:'abc'}})).isError);
+ assert.deepEqual((await call('uai-call',{tool:'fixture-tool',arguments:{word:'def'}})).structuredContent,{echo:'def'});
+});

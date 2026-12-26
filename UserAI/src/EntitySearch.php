@@ -120,12 +120,9 @@ final class EntitySearch {
 				continue;
 			}
 
-			// The REST presenter may use objects for JSON maps.
-			$statements = json_decode( json_encode( $subject['statements'], JSON_THROW_ON_ERROR ), true, 512, JSON_THROW_ON_ERROR );
-			if ( !self::matches( (array)( $subject['descriptions'] ?? [] ), $statements, $query ) ) {
+			if ( !self::matchAndProject( $subject, $query ) ) {
 				continue;
 			}
-			$subject['statements'] = (object)array_intersect_key( $statements, array_flip( $query['fields'] ) );
 			unset( $subject['fieldNotes'] );
 			$subject['pageUrl'] = Title::newFromText( $subject['pageTitle'] ?? '' )?->getCanonicalURL();
 			$bytes += strlen( json_encode( $subject, JSON_THROW_ON_ERROR ) );
@@ -141,6 +138,28 @@ final class EntitySearch {
 			'inspected' => count( $ids ),
 			'nextCursor' => $nextCursor,
 		];
+	}
+
+	public static function matchAndProject( array &$subject, array $query ): bool {
+		// The REST presenter may use objects for JSON maps, including nested values.
+		[ $manual, $wikitext ] = json_decode( json_encode(
+			[ $subject['statements'], $subject['wikitextStatements'] ?? [] ], JSON_THROW_ON_ERROR
+		), true, 512, JSON_THROW_ON_ERROR );
+		$effective = $manual + $wikitext;
+		foreach ( $wikitext as $key => $statement ) {
+			if ( ( $manual[$key]['value'] ?? null ) === [] ) {
+				$effective[$key] = $statement;
+			}
+		}
+		if ( !self::matches( (array)( $subject['descriptions'] ?? [] ), $effective, $query ) ) {
+			return false;
+		}
+		$fields = array_flip( $query['fields'] );
+		$subject['statements'] = (object)array_intersect_key( $manual, $fields );
+		if ( isset( $subject['wikitextStatements'] ) ) {
+			$subject['wikitextStatements'] = (object)array_intersect_key( $wikitext, $fields );
+		}
+		return true;
 	}
 
 	public static function matches( array $descriptions, array $statements, array $query ): bool {

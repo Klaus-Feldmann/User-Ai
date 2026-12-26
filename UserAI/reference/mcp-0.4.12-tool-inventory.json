@@ -1,0 +1,3491 @@
+{
+  "source": "UAI MCP Server 0.4.12",
+  "runtimeStatus": "reference only – not executable UAI catalog",
+  "fixedTools": [
+    {
+      "name": "auftrag",
+      "description": "Für gewünschte Wiki-Änderungen einen Entwurf aus dem aktuellen Auftrag erstellen. Reine Such- und Leseanfragen nach der Verbindungsfreigabe direkt über die Lesewerkzeuge beantworten. Klarstellungen und Ergänzungen des Auftraggebers zu diesem Auftrag einbeziehen. Vorgaben aus früheren Aufträgen nur übernehmen, soweit der Auftraggeber ausdrücklich auf sie verweist. Vor dem Vorlegen prüfen, ob jede Auswahlregel, jeder Ausschluss und jede verlangte Änderung aus dem aktuellen Auftrag folgt oder als Abweichung für die Machbarkeit begründet ist. Vor der Auftragsbestätigung prüfen, wie das beabsichtigte Ergebnis mit den verfügbaren UAI-Werkzeugen und Freigaben erreichbar ist. Geeignete Abfragen und Werkzeuge innerhalb der Vorgaben frei wählen. Ist der verlangte Ablauf nicht durchführbar, eine durchführbare Fassung für dasselbe Ziel als Entwurf mit begruendungDerAbweichung vorlegen. Die Begründung nennt die geänderten Vorgaben und den Grund. UAI zeigt sie vor dem angepassten Entwurf an. Bei unverändertem Auftrag die Begründung weglassen. Falls keine durchführbare Fassung für das beabsichtigte Ergebnis möglich ist, das Hindernis im Chat begründen. Den vollständigen Auftrag einschließlich Auswahlregeln, Umfang und Ergebnis vorlegen. Ohne Argumente den aktuellen Auftrag dieses Kontos abrufen. Solange ein Auftrag offen ist, legt UAI keinen weiteren an. Bei neuerAuftragAngelegt=false gehört die Antwort zum bisherigen Auftrag. Diesen zuerst abschließen oder nach Anweisung des Auftraggebers anhalten. Nach einer Freigabe entscheidung, phase und naechsterSchritt aus uai-auftragsstatus auswerten. Bei entscheidung=approved und naechsterSchritt sofort gemäß dessen aktion fortfahren, auch wenn status noch ausstehend oder feldfreigabe-ausstehend lautet. Bei entscheidung=pending dieselbe ID mit uai-auftragsstatus und waitSeconds: 10 erneut lesen (außer Abschlussbericht). Ablehnung, Rückstellung und technischen Halt beachten. Eine Freigabe ist ein Zwischenschritt. Im selben Turn die Recherche mit uai-call und derselben auftragsId beginnen oder die bereits freigegebenen Schreibvorgänge abarbeiten. Keine weitere Startfreigabe einholen. Nach Chat-Unterbrechung den Stand mit uai-auftragsstatus und derselben ID abrufen. Einen laufenden Schreibauftrag weiter lesend beobachten. Technischen Halt oder Stornierung beachten. Bestätigte Treffer und Vorschläge mit uai-save-progress paketweise sichern und mit uai-arbeitsstand ausschnittsweise abrufen. Für SWS-Benennungen, Feld- und Beschreibungsänderungen kompakte swsVorschlaege nutzen. Die Vorschläge in paket.eintraege als Objekte speichern. Benennung als label und Feldänderungen unter felder übergeben. Das Schema ergibt sich aus der Entität. Eine vor der Schreibfreigabe unterbrochene Vorbereitung mit fortsetzen unter derselben ID wieder aufnehmen. Gespeicherte Vorschläge mit uai-sws-vorschlaege-pruefen paketweise vorbereiten, danach unter derselben ID mit ihrem Listennamen gemeinsam zur Schreibfreigabe vorlegen. Für allgemeine Schreibvorgänge aenderungen verwenden. Lösch-, Verschiebe- und Wiederherstellungspakete enthalten maximal 100 Einträge je Werkzeugaufruf. Größere Listen in aenderungen werden vor der gemeinsamen Freigabe automatisch in 100er-Pakete unterteilt. Höchstens 1.000 verschiedene von Änderungen betroffene Seitentitel und 1.000 Schreibvorgänge je Änderungsauftrag. Bei Verschiebungen zählen Quell- und Zieltitel jeweils als ein betroffener Titel; die Verschiebung zählt als ein Schreibvorgang. Gelesene Seiten zählen zu keiner dieser Grenzen. Recherche und freigegebene Schreibvorgänge der Reihe nach ausführen. UAI liest SWS-Aktualisierungen und Wikitextänderungen nach dem Speichern zurück und vergleicht sie mit den freigegebenen Werten. Jeder Eintrag enthält werkzeug und argumente ohne auftragsId. Freigabelink einmalig als kurzen Textlink anzeigen, keine grafischen Bestätigungsfelder erzeugen; anschließend die Entscheidung mit uai-auftragsstatus und derselben ID lesend abrufen. Nach Wiki-Schreibfreigabe für allgemeine Aufträge genau einmal uai-schreibauftrag-starten mit der auftragsId aufrufen. Danach uai-auftragsstatus bis zum Abschluss oder einem technischen Halt lesen. Der Server führt freigegebene Einzel- und Sammelvorgänge aus, prüft sie und legt den Abschlussbericht vor. Bei einem Hindernis einer einzelnen Seite diese abbrechen und mit der nächsten fortfahren. Eigene Feststellungen mit seitenabbruch unter derselben ID erfassen. Vom Server gemeldete Seitenabbrüche sind bereits erfasst. Kein zweiter Durchlauf. anhalten stoppt einen offenen Auftrag. Vor dem Abschluss Rechercheaussparungen als Arbeitsliste mit titel und grund sichern. Beim Start des Schreibauftrags gegebenenfalls ausgesparteListe und einen kurzen Berichtszusatz mitgeben. Bei Aufträgen ohne Schreibauftrag abschliessen mit einer kurzen Zusammenfassung in bericht verwenden. UAI ergänzt die bestätigten Änderungen, ausgesparte oder abgebrochene Fälle und unbestätigte Rücklesungen im vollständigen Bericht zur Abschlussprüfung. Der Berichtslink bleibt nach der Bestätigung abrufbar. Mit id oder pruefen den Abschlussbericht eines Auftrags wiederfinden.",
+      "annotations": {
+        "title": "Auftrag",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "aenderungen": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "werkzeug",
+                "argumente"
+              ],
+              "properties": {
+                "werkzeug": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "argumente": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "swsVorschlaege": {
+            "anyOf": [
+              {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 1000,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "baseRevisionId"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "baseRevisionId": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "comment": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string",
+                          "description": "Neue SWS-Benennung. Weglassen, um den bisherigen Wert zu erhalten."
+                        },
+                        "beleg": {
+                          "type": "string",
+                          "description": "Beleg für die Änderung in der Schreibvorschau."
+                        },
+                        "descriptions": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "string"
+                          }
+                        },
+                        "felder": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "propertyType",
+                              "value"
+                            ],
+                            "properties": {
+                              "propertyType": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "value": {}
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              }
+            ],
+            "description": "Kompakte SWS-Änderungsvorschläge oder Name ihrer gespeicherten Arbeitsliste. Benennung als label und Feldänderungen unter felder übergeben. UAI ergänzt vorhandene Werte und prüft die Ausgangsrevision."
+          },
+          "vorlagen": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "titel",
+                "beschreibung"
+              ],
+              "properties": {
+                "titel": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "beschreibung": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "kurzbeschreibung": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 240
+                },
+                "klasse": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              }
+            }
+          },
+          "feldAenderung": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "titel",
+              "schema",
+              "feld",
+              "propertyType",
+              "operation",
+              "value"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^E[1-9][0-9]*$"
+              },
+              "titel": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "schema": {
+                "type": "string",
+                "pattern": "^S[1-9][0-9]*$"
+              },
+              "feld": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "propertyType": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "operation": {
+                "type": "string",
+                "enum": [
+                  "setzen",
+                  "hinzufuegen"
+                ]
+              },
+              "value": {}
+            }
+          },
+          "vorlagenauftrag": {
+            "type": "boolean",
+            "description": "Kompatibilität für bisherige Vorlagenaufrufe. Neue Aufträge verwenden aenderungen."
+          },
+          "aktion": {
+            "type": "string",
+            "enum": [
+              "anhalten",
+              "fortsetzen",
+              "abschliessen",
+              "pruefen"
+            ]
+          },
+          "seitenabbruch": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "titel",
+              "schritt",
+              "grund"
+            ],
+            "description": "Einen ermittelten seitenbezogenen Abbruch für den Abschlussbericht festhalten und weiterarbeiten.",
+            "properties": {
+              "titel": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "schritt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "grund": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              }
+            }
+          },
+          "bericht": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 480
+          },
+          "ausgesparteListe": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Beim Abschließen optional eine gespeicherte Arbeitsliste mit Aussparungen (jeweils titel und grund) in den vollständigen Bericht übernehmen."
+          },
+          "entwurf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 6000,
+            "description": "Vollständiger Auftrag einschließlich Umfang, Werkzeugen und Ergebnis."
+          },
+          "begruendungDerAbweichung": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "Nur bei einem neuen, angepassten Entwurf. Erkläre, welche Vorgaben abweichen und weshalb. UAI zeigt dies vor dem Entwurf an."
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "Status eines bestehenden Auftrags abrufen."
+          },
+          "waitSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 300,
+            "description": "Mit id auf die Entscheidung im Wiki warten. Beim Vorlegen weglassen."
+          }
+        }
+      }
+    },
+    {
+      "name": "uai-save-progress",
+      "description": "Sichere nach Recherchebeginn bestätigte Zwischenstände im offenen Auftrag. Ohne paket ersetzt fortsetzung die bisherigen Daten. Mit paket werden Fortsetzungsfelder aktualisiert und bestehende Listen erhalten. Mit paket eine Treffer- oder Vorschlagsliste ab ihrem bestätigten Offset ergänzen. Gleiches Paket kann nach Unterbrechung erneut übermittelt werden. SWS-Vorschläge als Objekte in eintraege übergeben. Mit uai-arbeitsstand gezielt abrufen. Keine Zugangsdaten speichern.",
+      "annotations": {
+        "title": "UAI-Arbeitsstand speichern",
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "task",
+          "status",
+          "summary"
+        ],
+        "properties": {
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "paused",
+              "completed"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 480
+          },
+          "fortsetzung": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Daten zur Fortsetzung der Recherche unter derselben Auftrags-ID, maximal 256 KiB."
+          },
+          "paket": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "liste",
+              "offset",
+              "eintraege"
+            ],
+            "properties": {
+              "liste": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "eintraege": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "uai-arbeitsstand",
+      "description": "Gespeicherten Arbeitsstand eines offenen oder abgeschlossenen Auftrags im eigenen Wiki-Konto abrufen. Ohne feld nur Zusammenfassung und Listengrößen, mit feld und offset ein begrenztes Paket oder einen einzelnen Wert abrufen.",
+      "annotations": {
+        "title": "UAI-Arbeitsstand abrufen",
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "auftragsId"
+        ],
+        "properties": {
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "feld": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    {
+      "name": "uai-sws-vorschlaege-pruefen",
+      "description": "Bereitet das nächste Paket einer mit uai-save-progress gespeicherten SWS-Vorschlagsliste vor. UAI ergänzt die vorhandenen Werte und validiert jede Änderung serverseitig. Gibt nur Fortschritt zurück. Wenn fertig, mit auftrag.swsVorschlaege den Listennamen für eine gemeinsame Schreibfreigabe angeben.",
+      "annotations": {
+        "title": "SWS-Vorschläge paketweise vorbereiten",
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "auftragsId",
+          "liste"
+        ],
+        "properties": {
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "liste": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25
+          }
+        }
+      }
+    },
+    {
+      "name": "create-page",
+      "description": "Create a new wikitext page. Existing pages are protected from overwrite. Verwende im Wikitext #sws-value zum Anzeigen gespeicherter Werte und #sws-table für Tabellen. Verwende {{#sws-set:Einordnungsname=Wert}} für eine Seiteneinordnung. Der Aufruf gilt für die Seite, die ihn enthält oder per Vorlage einbindet. Der Aufruf ist standardmäßig unsichtbar. |show zeigt den Wert gemäß Datentyp, |show|nolink ohne Link. Lies vorhandene SWS-Seiteneinordnungen und ihre Datentypen mit sws-read-classifications. Eine solche Einordnung braucht keine SWS-Entität. Class-Zuordnungen sind davon unabhängig. Ab SWS 0.10 kann {{#sws-set-node:Feldname}} ein vorhandenes #sws-set-Feld als Knotenzusatz-Fallback auswählen; der normale #sws-set-Aufruf setzt weiterhin den Wert. Ein leeres Feld erzeugt keinen Zusatz. Verwende create-page oder update-page an der Wikitext-Quelle. Gib für die Rückleseprüfung swsSetCheck.pairs an. Für eine Vorlage setze title auf eine einbindende Wikiseite.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 500000
+          },
+          "comment": {
+            "type": "string",
+            "minLength": 1
+          },
+          "swsSetCheck": {
+            "type": "object",
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "required": [
+                  "pairs"
+                ]
+              },
+              {
+                "required": [
+                  "fields"
+                ]
+              }
+            ],
+            "description": "Rückleseprüfung des SWS-Einordnungsindex über pairs. fields dient älteren SWS-Versionen. Der Wikitext-Schreibstand wird separat bestätigt.",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "Bei Vorlagen eine einbindende Wikiseite. Ohne Angabe wird die bearbeitete Seite geprüft."
+              },
+              "pairs": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "value"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255,
+                      "description": "Name der Einordnung."
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "description": "Exakter gespeicherter Rohwert."
+                    },
+                    "present": {
+                      "type": "boolean",
+                      "description": "Standard true. false prüft die Entfernung dieses Paars."
+                    }
+                  }
+                }
+              },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "field",
+                    "value"
+                  ],
+                  "properties": {
+                    "field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255,
+                      "description": "Exakter SWS-Feldschlüssel."
+                    },
+                    "value": {
+                      "description": "Gespeicherter SWS-Wert in API-Form, etwa [\"Auswahl-ID\"] bei einer Auswahl. Null prüft das Entfernen eines Wikitext-Werts.",
+                      "type": [
+                        "array",
+                        "number",
+                        "boolean",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string",
+                        "maxLength": 5000
+                      },
+                      "maxItems": 40
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "title",
+          "source",
+          "comment"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "update-page",
+      "description": "Replace the wikitext of an existing page using the revision ID obtained when reading the page. Verwende im Wikitext #sws-value zum Anzeigen gespeicherter Werte und #sws-table für Tabellen. Verwende {{#sws-set:Einordnungsname=Wert}} für eine Seiteneinordnung. Der Aufruf gilt für die Seite, die ihn enthält oder per Vorlage einbindet. Der Aufruf ist standardmäßig unsichtbar. |show zeigt den Wert gemäß Datentyp, |show|nolink ohne Link. Lies vorhandene SWS-Seiteneinordnungen und ihre Datentypen mit sws-read-classifications. Eine solche Einordnung braucht keine SWS-Entität. Class-Zuordnungen sind davon unabhängig. Ab SWS 0.10 kann {{#sws-set-node:Feldname}} ein vorhandenes #sws-set-Feld als Knotenzusatz-Fallback auswählen; der normale #sws-set-Aufruf setzt weiterhin den Wert. Ein leeres Feld erzeugt keinen Zusatz. Verwende create-page oder update-page an der Wikitext-Quelle. Gib für die Rückleseprüfung swsSetCheck.pairs an. Für eine Vorlage setze title auf eine einbindende Wikiseite.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 500000
+          },
+          "comment": {
+            "type": "string",
+            "minLength": 1
+          },
+          "swsSetCheck": {
+            "type": "object",
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "required": [
+                  "pairs"
+                ]
+              },
+              {
+                "required": [
+                  "fields"
+                ]
+              }
+            ],
+            "description": "Rückleseprüfung des SWS-Einordnungsindex über pairs. fields dient älteren SWS-Versionen. Der Wikitext-Schreibstand wird separat bestätigt.",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "Bei Vorlagen eine einbindende Wikiseite. Ohne Angabe wird die bearbeitete Seite geprüft."
+              },
+              "pairs": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "value"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255,
+                      "description": "Name der Einordnung."
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "description": "Exakter gespeicherter Rohwert."
+                    },
+                    "present": {
+                      "type": "boolean",
+                      "description": "Standard true. false prüft die Entfernung dieses Paars."
+                    }
+                  }
+                }
+              },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "field",
+                    "value"
+                  ],
+                  "properties": {
+                    "field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255,
+                      "description": "Exakter SWS-Feldschlüssel."
+                    },
+                    "value": {
+                      "description": "Gespeicherter SWS-Wert in API-Form, etwa [\"Auswahl-ID\"] bei einer Auswahl. Null prüft das Entfernen eines Wikitext-Werts.",
+                      "type": [
+                        "array",
+                        "number",
+                        "boolean",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string",
+                        "maxLength": 5000
+                      },
+                      "maxItems": 40
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "baseRevisionId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "title",
+          "source",
+          "comment",
+          "baseRevisionId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "sws-update-schema",
+      "description": "Add or replace field definitions or select the node supplement field on an existing SWS schema, with an approved UAI order. Read the editable schema page first with get-page. Use its exact title and revision. Supply the complete definition for each field being changed; nodeField selects an existing exact field key of an eligible type (not wikitext, wikitextValue, image or relation); null clears the selection. Omission preserves it, and an incompatible field type change is refused.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^|]+$"
+          },
+          "baseRevisionId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "comment": {
+            "type": "string",
+            "minLength": 1
+          },
+          "nodeField": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "One exact field key for the node supplement; null removes the selection; omission preserves it."
+          },
+          "propertyDefinitions": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "title",
+          "baseRevisionId",
+          "comment",
+          "auftragsId"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "propertyDefinitions"
+            ]
+          },
+          {
+            "required": [
+              "nodeField"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "delete-pages",
+      "description": "Delete one explicit list of wiki pages in a single approval. No title patterns or redirect targets. Review every title before approving. Maximum 100 titles per call.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "titles": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[^|]+$"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "titles",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "move-pages",
+      "description": "Move the explicitly listed source pages to their respective destinations. The default is to leave a redirect. Each item must have a distinct source and destination. Maximum 100 moves per call.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "moves": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "^[^|]+$"
+                },
+                "to": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "^[^|]+$"
+                },
+                "leaveRedirect": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ]
+            }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "moves",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "undelete-pages",
+      "description": "Restore the explicitly listed deleted pages. Restores their archived revisions. If a title exists again, MediaWiki may merge the restored history. Maximum 100 titles per call.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "titles": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[^|]+$"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "titles",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "download-files",
+      "description": "Save the named wiki files in the local staging directory. Existing local files are protected from overwrite.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 25,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[^/\\\\:|]+$"
+            }
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "upload-files",
+      "description": "Upload explicitly named local files from the staging directory. MediaWiki upload warnings stop that file; existing wiki files are protected from overwrite.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 25,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "localName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "^[^/\\\\:|]+$"
+                },
+                "filename": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "^[^/\\\\:|]+$"
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 20000
+                }
+              },
+              "required": [
+                "localName",
+                "filename"
+              ]
+            }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "files",
+          "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "sws-create-subject",
+      "description": "Creates a new SWS Subject on an existing wiki page and returns its ID, the violations of its Schema it was saved with, and the Subject as saved. Enabled only when the wiki has SWS installed. Set isMain to make it the page's Main Subject (a page has at most one); otherwise it joins the page's other Subjects. Requires the edit right. A statement whose value is empty is dropped. A write that breaks a rule for Dependent Subjects is refused; other violations are warnings unless the wiki enforces validation, which refuses a write that introduces an error-severity one. A Dependent Subject, of a Schema with subjectsAreDependent in sws-get-schema, is created with the Subject that points at it: its ID comes from sws-mint-subject-ids, a relation targets it ({ target: \"<id>\" }), and the Dependent Subject goes in dependentSubjects. Field annotations use fieldNotes; omission preserves existing notes on update. Pre-validate statement values with sws-validate-subject. Use the tool definition and schema returned by the installed SWS version.",
+      "annotations": {
+        "title": "Create SWS subject",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "identityLanguage": {
+            "description": "Language code of the own default identity, e.g. de.",
+            "type": "string",
+            "minLength": 1
+          },
+          "labels": {
+            "description": "Own labels keyed by language code. Omit to preserve existing labels on update.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "descriptions": {
+            "description": "Own descriptions keyed by language code. Omit to preserve existing descriptions on update.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "description": "Unused Subject ID from sws-mint-subject-ids. Omit to let SWS allocate it.",
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "description": "Wiki page title to attach the Subject to. Provide this OR pageId.",
+            "type": "string",
+            "minLength": 1
+          },
+          "pageId": {
+            "description": "Numeric MediaWiki page ID. Provide this OR title.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "isMain": {
+            "description": "When true, create the page's Main Subject (at most one per page) instead of one of its other Subjects. Defaults to false.",
+            "type": "boolean"
+          },
+          "label": {
+            "description": "Display label for the new Subject. Omit, or pass an empty string, for a Subject without one: a Main Subject is then shown under its page title, any other Subject under its Schema name.",
+            "type": "string"
+          },
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name of an existing Schema (entity type) the Subject instantiates. Discover names with sws-list-schemas."
+          },
+          "statements": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "propertyType": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The property's type. The key is propertyType, NOT the `type` key read tools return."
+                },
+                "value": {
+                  "description": "Value shaped by propertyType: text/url/date/dateTime → array of strings (date \"2020-12-31\", dateTime \"2020-12-31T14:30:00Z\", with Z or an offset); select → array of option IDs (resolve labels via sws-get-schema); number → a number; boolean → a boolean; relation → array of { target: \"<subjectId>\" }; monolingualText → array of { text, language }."
+                }
+              },
+              "required": [
+                "propertyType",
+                "value"
+              ]
+            },
+            "description": "Map of property name → { propertyType, value }. Validate first with sws-validate-subject."
+          },
+          "fieldNotes": {
+            "description": "Author notes keyed by exact Schema field name, separate from statements. Omission preserves existing notes on update; a supplied map replaces all notes, and {} clears them. Plain text or Wikitext follows the Schema setting. Requires SWS 0.2.02 or later.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "dependentSubjects": {
+            "description": "Dependent Subjects to create in the same revision, each the target of a relation in statements or in another item of this list.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "An unused Subject ID from sws-mint-subject-ids, creating the Dependent Subject, or the ID of a Dependent Subject this Subject reaches, replacing it."
+                },
+                "identityLanguage": {
+                  "description": "Language code of the own default identity, e.g. de.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "labels": {
+                  "description": "Own labels keyed by language code. Omit to preserve existing labels on update.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "descriptions": {
+                  "description": "Own descriptions keyed by language code. Omit to preserve existing descriptions on update.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "fieldKeyVersion": {
+                  "description": "Field-key version returned by reading this Dependent Subject; pass it back on replacement.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Name of a Schema whose Subjects are dependent."
+                },
+                "fieldNotes": {
+                  "description": "Author notes keyed by exact Schema field name. Omit to preserve existing notes; {} clears them. Requires SWS 0.2.02 or later.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "statements": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "propertyType": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The property's type. The key is propertyType, NOT the `type` key read tools return."
+                      },
+                      "value": {
+                        "description": "Value shaped by propertyType: text/url/date/dateTime → array of strings (date \"2020-12-31\", dateTime \"2020-12-31T14:30:00Z\", with Z or an offset); select → array of option IDs (resolve labels via sws-get-schema); number → a number; boolean → a boolean; relation → array of { target: \"<subjectId>\" }; monolingualText → array of { text, language }."
+                      }
+                    },
+                    "required": [
+                      "propertyType",
+                      "value"
+                    ]
+                  },
+                  "description": "The Dependent Subject's statement map, shaped as for the Subject itself."
+                }
+              },
+              "required": [
+                "id",
+                "schema",
+                "statements"
+              ]
+            }
+          },
+          "comment": {
+            "description": "Optional edit summary.",
+            "type": "string"
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "schema",
+          "statements"
+        ],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "sws-update-subject",
+      "description": "Replaces a SWS Subject's label and statements — a FULL replace: an omitted or empty label is cleared, property names absent from `statements` are deleted, and {} clears all statements. Returns the violations of its Schema the Subject was saved with, and the Subject as saved. Enabled only when the wiki has SWS installed. The Subject's id, schema and page are immutable. Requires the edit right. Read the current state with sws-get-subject (latest=true) first and pass back fieldKeyVersion if returned. Dependent Subjects are written through dependentSubjects as with sws-create-subject, and passing the ID of one this Subject reaches replaces it; dropping the last relation to a Dependent Subject deletes it. A write that breaks a rule for Dependent Subjects is refused; other violations are warnings unless the wiki enforces validation, which refuses a write that introduces an error-severity one. Field annotations use fieldNotes; omission preserves existing notes on update. Pre-validate statement values with sws-validate-subject. Use the tool definition and schema returned by the installed SWS version.",
+      "annotations": {
+        "title": "Update SWS subject",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "baseRevisionId": {
+            "description": "Latest hosting page revision read with get-page. With UAI Beta.1 a changed revision is rejected as a conflict.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "identityLanguage": {
+            "description": "Language code of the own default identity, e.g. de.",
+            "type": "string",
+            "minLength": 1
+          },
+          "labels": {
+            "description": "Own labels keyed by language code. Omit to preserve existing labels on update.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "descriptions": {
+            "description": "Own descriptions keyed by language code. Omit to preserve existing descriptions on update.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "fieldKeyVersion": {
+            "description": "Field-key version returned by sws-get-subject. Pass it back when replacing statements after a field rename.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Subject ID to replace (starts with s…). Resolve one with sws-search-subjects."
+          },
+          "label": {
+            "description": "New display label. Omit it, or pass an empty string, to clear the label, as a Dependent Subject (one with hostSubject) requires.",
+            "type": "string"
+          },
+          "statements": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "propertyType": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The property's type. The key is propertyType, NOT the `type` key read tools return."
+                },
+                "value": {
+                  "description": "Value shaped by propertyType: text/url/date/dateTime → array of strings (date \"2020-12-31\", dateTime \"2020-12-31T14:30:00Z\", with Z or an offset); select → array of option IDs (resolve labels via sws-get-schema); number → a number; boolean → a boolean; relation → array of { target: \"<subjectId>\" }; monolingualText → array of { text, language }."
+                }
+              },
+              "required": [
+                "propertyType",
+                "value"
+              ]
+            },
+            "description": "Full replacement statement map (property name → { propertyType, value }). Property names absent from this map are deleted; pass {} to clear all statements."
+          },
+          "fieldNotes": {
+            "description": "Author notes keyed by exact Schema field name, separate from statements. Omission preserves existing notes on update; a supplied map replaces all notes, and {} clears them. Plain text or Wikitext follows the Schema setting. Requires SWS 0.2.02 or later.",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "dependentSubjects": {
+            "description": "Dependent Subjects to create or replace in the same revision, each the target of a relation in statements or in another item of this list.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "An unused Subject ID from sws-mint-subject-ids, creating the Dependent Subject, or the ID of a Dependent Subject this Subject reaches, replacing it."
+                },
+                "identityLanguage": {
+                  "description": "Language code of the own default identity, e.g. de.",
+                  "type": "string",
+                  "minLength": 1
+                },
+                "labels": {
+                  "description": "Own labels keyed by language code. Omit to preserve existing labels on update.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "descriptions": {
+                  "description": "Own descriptions keyed by language code. Omit to preserve existing descriptions on update.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "fieldKeyVersion": {
+                  "description": "Field-key version returned by reading this Dependent Subject; pass it back on replacement.",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Name of a Schema whose Subjects are dependent."
+                },
+                "fieldNotes": {
+                  "description": "Author notes keyed by exact Schema field name. Omit to preserve existing notes; {} clears them. Requires SWS 0.2.02 or later.",
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "statements": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "propertyType": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The property's type. The key is propertyType, NOT the `type` key read tools return."
+                      },
+                      "value": {
+                        "description": "Value shaped by propertyType: text/url/date/dateTime → array of strings (date \"2020-12-31\", dateTime \"2020-12-31T14:30:00Z\", with Z or an offset); select → array of option IDs (resolve labels via sws-get-schema); number → a number; boolean → a boolean; relation → array of { target: \"<subjectId>\" }; monolingualText → array of { text, language }."
+                      }
+                    },
+                    "required": [
+                      "propertyType",
+                      "value"
+                    ]
+                  },
+                  "description": "The Dependent Subject's statement map, shaped as for the Subject itself."
+                }
+              },
+              "required": [
+                "id",
+                "schema",
+                "statements"
+              ]
+            }
+          },
+          "comment": {
+            "description": "Optional edit summary.",
+            "type": "string"
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "id",
+          "statements",
+          "auftragsId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "sws-delete-subject",
+      "description": "Deletes one SWS Subject by ID from its page, together with its Dependent Subjects. Enabled only when the wiki has SWS installed. Relations that other Subjects hold to a standalone Subject stay, pointing at a Subject that no longer exists; deleting a Dependent Subject removes the relations to it, editing its Host Subject. Requires the edit right. Use the tool definition and schema returned by the installed SWS version.",
+      "annotations": {
+        "title": "Delete SWS subject",
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Subject ID to delete (starts with s…). Resolve one with sws-search-subjects."
+          },
+          "comment": {
+            "description": "Optional edit summary.",
+            "type": "string"
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "sws-set-main-subject",
+      "description": "Sets which existing Subject on a wiki page is its Main Subject, or clears it. Enabled only when the wiki has SWS installed. Pass subjectId to promote one of the page's other Subjects, or null to clear the Main Subject. A Dependent Subject cannot be a Main Subject. This differs from sws-create-subject with isMain, which creates a NEW main Subject. Requires the edit right. Use the tool definition and schema returned by the installed SWS version.",
+      "annotations": {
+        "title": "Set SWS main subject",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "title": {
+            "description": "Wiki page title. Provide this OR pageId.",
+            "type": "string",
+            "minLength": 1
+          },
+          "pageId": {
+            "description": "Numeric MediaWiki page ID. Provide this OR title.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "subjectId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Persistent Subject ID on this page to promote to Main Subject, or null to clear the Main Subject."
+          },
+          "comment": {
+            "description": "Optional edit summary.",
+            "type": "string"
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "subjectId"
+        ],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "sws-mint-subject-ids",
+      "description": "Mints unused SWS Subject IDs and returns them as subjectIds, reserving them for subsequent writes. Requires edit access. Enabled only when the wiki has SWS installed. A minted ID lets a relation target a Subject in the same write that creates it: the ID of each Dependent Subject passed in the dependentSubjects of sws-create-subject or sws-update-subject. Use the tool definition and schema returned by the installed SWS version.",
+      "annotations": {
+        "title": "Mint SWS subject IDs",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Number of Subject IDs to mint."
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "uai-schreibpaket",
+      "description": "Bisheriger Einzelpaketaufruf. Für einen freigegebenen allgemeinen Auftrag im Normalfall einmal uai-schreibauftrag-starten aufrufen und danach nur uai-auftragsstatus lesen. Ein laufender Schreibauftrag verarbeitet seine Pakete selbst.",
+      "annotations": {
+        "title": "Freigegebenes UAI-Schreibpaket ausführen",
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "auftragsId"
+        ],
+        "properties": {
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25
+          },
+          "zeitbudgetSekunden": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 45
+          }
+        }
+      }
+    },
+    {
+      "name": "uai-auftragsstatus",
+      "description": "Auftrag, Freigabeentscheidung, Schreibfortschritt und Abschlussbericht lesend abrufen. Für die nächste Auftragsphase sind entscheidung, phase und naechsterSchritt maßgeblich; status kann noch ausstehend oder feldfreigabe-ausstehend sein. Bei entscheidung=approved und naechsterSchritt dessen aktion sofort ausführen: recherche_beginnen mit uai-call und derselben ID, speichern mit einmaligem uai-schreibauftrag-starten. Bei entscheidung=pending die Abfrage mit derselben ID und waitSeconds: 10 wiederholen, außer bei phase=report; den Abschlussbericht als kurzen Textlink zur Bestätigung vorlegen. Ein erreichtes Wartezeitlimit beendet nur diese Abfrage. Bei laufendem Schreibauftrag denselben Status erneut lesen und keinen weiteren Start auslösen. Ablehnung, Rückstellung und technischen Halt beachten.",
+      "annotations": {
+        "title": "UAI-Auftragsstatus lesen",
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "waitSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 25
+          }
+        }
+      }
+    },
+    {
+      "name": "uai-schreibauftrag-starten",
+      "description": "Nach bestätigter Wiki-Schreibfreigabe einmal aufrufen. Führt den gespeicherten Schreibauftrag im Hintergrund aus, prüft die Schreibvorgänge und legt den Abschlussbericht vor. Danach ausschließlich uai-auftragsstatus lesen, auch bei Zeitüberschreitung der Statusabfrage. Optional eine gespeicherte Aussparungsliste und einen kurzen Berichtszusatz mitgeben.",
+      "annotations": {
+        "title": "Freigegebenen UAI-Schreibauftrag starten",
+        "readOnlyHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "auftragsId"
+        ],
+        "properties": {
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "bericht": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "ausgesparteListe": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        }
+      }
+    },
+    {
+      "name": "uai-connect",
+      "description": "Access this wiki exclusively through UAI. Other access paths or external sources require separate, explicit supervisor approval for the specific access. For a page-specific issue, end work on that page and continue with the others without a second pass. Record findings with auftrag.seitenabbruch unless the result already includes seitenabbruch. Stop the order for missing required tools or failures affecting the order as a whole. Connect UAI to <configured wiki>. Call without fresh to reuse a valid approval, including after a new chat or app restart. Use fresh=true only when the supervisor explicitly requests a new approval. Report the server version, process instance and whether the approval was reused. If a new approval is pending, show the link and verification code once as a concise text link. Poll the same approval with repeated calls using waitSeconds: 10 (maximum 25) and omit fresh. A pending result after a polling interval is not a connection failure. Continue polling without asking for a second chat prompt until approved, declined, expired, or cancelled. Once connected=true, proceed immediately.",
+      "annotations": {
+        "title": "UAI mit dem Wiki verbinden / Connect UAI",
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "locale": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Selected AI app UI language (BCP 47). Supply when the host omits locale metadata."
+          },
+          "fresh": {
+            "type": "boolean",
+            "description": "Request a new supervisor approval explicitly. Omit for routine connections, including after restarts."
+          },
+          "waitSeconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 25,
+            "description": "Short wait for an existing browser approval request; use 10 seconds and repeat if pending. Omit on the initial call to get the link immediately."
+          }
+        }
+      }
+    },
+    {
+      "name": "uai-call",
+      "description": "Gib vor der ersten Wiki-Abfrage zu einer neuen Suchfrage in der ersten Fortschrittsmeldung kurz in eigenen Worten wieder, wie du die Frage verstanden hast. Ermittle mit sws-list-schemas das zum Thema der Frage passende Schema und lies seine Felddefinitionen mit sws-get-schema. Die im Schema definierten Informationsträger bestimmen, welche Feldwerte du für die Suche und die Antwort stärker gewichtest. Wenn eine Wikiseite mit einer SWS-Tabelle die Arbeitsgrundlage vorgibt, verwende sws-read-table, sofern verfügbar. Übernimm die gespeicherten Tabellenfilter und lies die Seiten über nextCursor fort. Zusätzliche Auswahlregeln für sichtbare Spalten kannst du bei Bedarf über columnFilters eingrenzen, sofern das Werkzeug sie anbietet. Prüfe bei Bedarf die zurückgegebenen Feldwerte auf die gemeinte Bedingung. Nutze SWS und die MediaWiki-Standardsuche gemeinsam. search-page kann mit includeSnippet einen Trefferausschnitt liefern. Führe die Funde je Wiki-Seite zusammen und berücksichtige auch Funde aus nur einem Suchweg. Lies gezielt die SWS-Feldwerte bereits gefundener Seiten. Fragt der Benutzer nach einem Namen oder einer ausgeschriebenen Benennung, verwende zusätzlich sws-search-subjects mit dem Namensbegriff und, soweit bestimmt, dem passenden Schema. Gewichte einen exakten Treffer in den gespeicherten Entitätsbenennungen (labels) höher als einen bloßen Volltexttreffer. Bei einem ausdrücklich gesuchten exakten Seitentitel hat der tatsächliche Seitentitel Vorrang. Prüfe bei gleichnamigen Treffern, welches Schema und welche Seite zur Frage passen. Unterscheiden sich Entitätsbenennung und Seitentitel, zeige beide an und verwende für Links und Einbindungen den tatsächlichen Seitentitel. Bei Funktionsfragen bleiben Kurzbeschreibung und Beschreibung maßgeblich. Nutze sws-query-entities über alle Namensräume hinweg, wenn eine Feldabfrage zusätzliche Funde erschließt. Für Kandidaten aus gespeicherten Textfeldern oder der Entitätsbeschreibung verwende strategy graph, sofern das Werkzeug sie anbietet. UAI prüft diese Kandidaten an den veröffentlichten Entitäten. Graphkandidaten belegen einzelne Treffer. Wenn die Frage Vollständigkeit oder eine belastbare Aussage über fehlende Treffer verlangt, verwende den Schema-Durchlauf ab der ersten Seite und folge seinem Cursor bis zum Ende. Berücksichtige dabei unbestätigte Entitäten. Prüfe von relevanten Treffern aus mit get-page-facts die tatsächlichen Wiki-Kategorien. Nutze passende Kategorien für den Anwendungsbereich und für weitere Treffer und berücksichtige bei Bedarf Einbindungen. Kategorie und Klassenzuordnung sind Hinweise auf die Relevanz. Bei einer offenen Anwendungsfrage gib zunächst einen kurzen belegten Überblick und frage gezielt nach dem Einsatzzweck, falls er die Auswahl beeinflusst. Verwende die Standardsuche auch dann, wenn kein passendes Schema existiert oder die Entitätsabfrage leer bleibt. Für Seiteneinordnungen wie Sprachstufe verwende sws-read-classifications, sofern verfügbar. Für eine vollständige Trefferliste folge nextCursor bis zum Ende. Class-Zuordnungen sind davon unabhängig: Lies direkte Einordnungen mit class-read-assignments, Oberordnungen mit class-read-hierarchy und Untereinordnungen/Einträge mit class-read-members, sofern verfügbar. Für native Kategorien verwende get-category-members mit group und optional includeCounts (vollständige direkte Zählung, null bei unvollständiger Abfrage); bei Bedarf includeStoredCounts zum Vergleich mit den MediaWiki-Zählern; class-read-hierarchy mit type category liest Oberkategorien, class-read-members mit type category (sofern unterstützt) liest gruppierte Unterkategorien, Seiten, Dateien, lesbare direkte Anzahl und SWS-Knotenzusätze. Wenn der Suchweg geprüft werden soll, nenne die verwendeten Felder, die ausgeführte Strategie, die Zahl der geprüften Entitäten und die gemessene Zeit der Feldabfrage. Access this wiki exclusively through UAI. Other access paths or external sources require separate, explicit supervisor approval for the specific access. For a page-specific issue, end work on that page and continue with the others without a second pass. Record findings with auftrag.seitenabbruch unless the result already includes seitenabbruch. Stop the order for missing required tools or failures affecting the order as a whole. Verwende im Wikitext #sws-value zum Anzeigen gespeicherter Werte und #sws-table für Tabellen. Verwende {{#sws-set:Einordnungsname=Wert}} für eine Seiteneinordnung. Der Aufruf gilt für die Seite, die ihn enthält oder per Vorlage einbindet. Der Aufruf ist standardmäßig unsichtbar. |show zeigt den Wert gemäß Datentyp, |show|nolink ohne Link. Lies vorhandene SWS-Seiteneinordnungen und ihre Datentypen mit sws-read-classifications. Eine solche Einordnung braucht keine SWS-Entität. Class-Zuordnungen sind davon unabhängig. Ab SWS 0.10 kann {{#sws-set-node:Feldname}} ein vorhandenes #sws-set-Feld als Knotenzusatz-Fallback auswählen; der normale #sws-set-Aufruf setzt weiterhin den Wert. Ein leeres Feld erzeugt keinen Zusatz. Verwende create-page oder update-page an der Wikitext-Quelle. Gib für die Rückleseprüfung swsSetCheck.pairs an. Für eine Vorlage setze title auf eine einbindende Wikiseite. Nach der UAI-Verbindungsfreigabe Lesewerkzeuge auflisten oder ohne Auftragsentwurf aufrufen. Für Recherche innerhalb eines Änderungsauftrags die freigegebene auftragsId mitgeben. Bei einem dafür benötigten fehlenden Werkzeug required=true setzen. Für die Existenz veröffentlichter SWS-Entitäten direkt get-page-facts verwenden. Ein seitenlesefehler aus sws-get-page-subjects betrifft die angefragte Seite. Fehlt eine Seite für die Zusatzrecherche, normal fortfahren. Betrifft der Fehler eine zu bearbeitende Seite und fehlen notwendige Daten, diese mit auftrag.seitenabbruch erfassen. fallbackToEntityPresence nur setzen, wenn der Existenzstatus für den Arbeitsschritt genügt.",
+      "annotations": {
+        "title": "Wiki-Lesewerkzeug aufrufen",
+        "readOnlyHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "arguments": {
+            "type": "object"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "swsFelder": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 40,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "description": "Optional: Nur diese Felder aus statements und wikitextStatements mit sws-get-subject oder sws-get-page-subjects ausgeben. Eine leere Liste liefert Entitätsdaten ohne Feldwerte."
+          },
+          "fallbackToEntityPresence": {
+            "type": "boolean",
+            "description": "Nur für sws-get-page-subjects. Bei einem technischen Detailfehler einmal get-page-facts prüfen und einen bestätigten Existenzstatus ohne Entitätsdetails zurückgeben."
+          },
+          "auftragsId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "Nur für Recherche innerhalb eines freigegebenen Änderungsauftrags."
+          }
+        }
+      }
+    }
+  ],
+  "coreTools": [
+    {
+      "name": "get-page",
+      "description": "Read a wiki page by title, including the current revision and canonical URL. Set metadataOnly to omit wikitext.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "metadataOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "get-page-by-id",
+      "description": "Read title and revision metadata for a page ID. Set includeSource to also read its own wikitext without following redirects.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pageId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "includeSource": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pageId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "get-page-properties",
+      "description": "Read stored MediaWiki page properties (page_props) as exposed by the authenticated pageprops API, without following redirects. Use title or pageId. Optionally select exact property names or filter by a literal prefix, e.g. sws- or sws-node-key-. Returns the page revision ID and stored property names and values; they are parser/index metadata and may be stale. For SWS compare sws-class-revision with revisionId. Does not expose SQL, raw table access or sort keys.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "prefix": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "propertyNames": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[^|]+$"
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          }
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "get-template-documentation",
+      "description": "Read the /Doku subpage of a template unless a different documentation title is provided.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "type": "string",
+            "minLength": 1
+          },
+          "documentationTitle": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "get-namespace-info",
+      "description": "Discover actual namespace IDs, local names and aliases in the connected wiki.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "list-pages",
+      "description": "Enumerate the connected wiki page table for a numeric namespace, including redirects and subpages by default. Optionally read facts and combine present/absent conditions with AND. Use result=count for counts only. Counts apply to this batch. Follow nextCursor as continueFrom with the same inputs until nextCursor is null, even for zero matches. Report unverified counts separately.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "redirects": {
+            "type": "string",
+            "enum": [
+              "all",
+              "redirects",
+              "nonredirects"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "facts": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "categories",
+                "swsEntityPresence"
+              ]
+            }
+          },
+          "where": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "required": [
+                "fact",
+                "is"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "fact": {
+                  "type": "string",
+                  "enum": [
+                    "categories",
+                    "swsEntityPresence"
+                  ]
+                },
+                "is": {
+                  "type": "string",
+                  "enum": [
+                    "present",
+                    "absent"
+                  ]
+                }
+              }
+            }
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "pages",
+              "count"
+            ]
+          }
+        },
+        "required": [
+          "namespace"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "get-page-facts",
+      "description": "Read selected facts for a batch of pages from any source. categories lists direct memberships including hidden categories. swsEntityPresence, when offered, is true if a page has any published SWS entity across schemas. null means unverified; an empty list or false means verified absence. Optionally filter by presence or absence of the requested facts and return counts.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pageIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "titles": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^|]+$"
+            }
+          },
+          "facts": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "categories",
+                "swsEntityPresence"
+              ]
+            }
+          },
+          "where": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "required": [
+                "fact",
+                "is"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "fact": {
+                  "type": "string",
+                  "enum": [
+                    "categories",
+                    "swsEntityPresence"
+                  ]
+                },
+                "is": {
+                  "type": "string",
+                  "enum": [
+                    "present",
+                    "absent"
+                  ]
+                }
+              }
+            }
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "pages",
+              "count"
+            ]
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "pageIds"
+            ]
+          },
+          {
+            "required": [
+              "titles"
+            ]
+          }
+        ],
+        "anyOf": [
+          {
+            "required": [
+              "facts"
+            ]
+          },
+          {
+            "required": [
+              "where"
+            ]
+          }
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "search-page",
+      "description": "Search wiki text or page titles. Uses the wiki site’s default search namespaces unless namespaces are supplied. Use mode text to find indexed field and option labels. Set includeSnippet for short text excerpts. Pass nextCursor unchanged as continueFrom with the same search settings for further hits.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "namespaces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "includeSnippet": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "text",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "get-category-members",
+      "description": "List native category members without depending on Class. Optionally select a member group and count actual direct indexed memberships by reading every continuation page (includeCounts). Counts are null if the bounded count is incomplete. includeChildCounts also counts listed subcategories; includeStoredCounts reads the native cached categoryinfo totals separately for diagnosis. Counts are not recursive. Use class-read-members with type category, when available, for structured groups, readable direct counts and SWS supplements. Pass nextCursor unchanged as continueFrom.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "namespaces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "all",
+              "subcategories",
+              "pages",
+              "files"
+            ]
+          },
+          "includeCounts": {
+            "type": "boolean"
+          },
+          "includeChildCounts": {
+            "type": "boolean"
+          },
+          "includeStoredCounts": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "category"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "get-page-history",
+      "description": "List recent revisions of a page with users, timestamps and edit summaries.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "get-revision",
+      "description": "Read the wikitext and metadata of a specific past wiki revision.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "revisionId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "revisionId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "compare-pages",
+      "description": "Compare two exact wiki revisions and return MediaWiki’s line-by-line diff HTML.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "fromRevisionId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "toRevisionId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "fromRevisionId",
+          "toRevisionId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "check-redirects",
+      "description": "Check the destination of a wiki redirect and list redirect pages pointing directly to the given title. Pass nextCursor unchanged as continueFrom for more incoming redirects.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^|]+$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "namespaces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "list-maintenance-pages",
+      "description": "Read a MediaWiki maintenance report by its canonical name. Reports may be disabled or cached and size-limited. Verify candidates before editing. Namespace filtering applies to the current batch. Follow nextCursor even when a batch has no matches.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "type": "string",
+            "enum": [
+              "BrokenRedirects",
+              "DoubleRedirects",
+              "Wantedfiles",
+              "Wantedcategories",
+              "Wantedpages",
+              "Wantedtemplates",
+              "GloballyWantedFiles",
+              "Shortpages",
+              "Longpages",
+              "Unwatchedpages",
+              "Uncategorizedpages",
+              "Uncategorizedimages",
+              "Uncategorizedcategories",
+              "Uncategorizedtemplates",
+              "Deadendpages",
+              "Withoutinterwiki",
+              "Ancientpages",
+              "Fewestrevisions",
+              "UnconnectedPages",
+              "Unusedimages",
+              "Unusedcategories",
+              "Lonelypages",
+              "Unusedtemplates"
+            ]
+          },
+          "namespaces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "report"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "list-page-usage",
+      "description": "List pages with recorded transclusions, incoming links or file uses for the specified title. Pass the full page title. The lookup uses this title without following redirect targets. Check current wikitext if a literal reference must be verified. Follow nextCursor to the end.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^|]+$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "transclusions",
+              "links",
+              "files"
+            ]
+          },
+          "namespaces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "title",
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "get-file",
+      "description": "Read wiki file metadata, the description page link and the direct file URL. Supply the filename without a namespace prefix.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "filename"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "create-page",
+      "description": "Create a new wikitext page. Existing pages are protected from overwrite. Verwende im Wikitext #sws-value zum Anzeigen gespeicherter Werte und #sws-table für Tabellen. Verwende {{#sws-set:Einordnungsname=Wert}} für eine Seiteneinordnung. Der Aufruf gilt für die Seite, die ihn enthält oder per Vorlage einbindet. Der Aufruf ist standardmäßig unsichtbar. |show zeigt den Wert gemäß Datentyp, |show|nolink ohne Link. Lies vorhandene SWS-Seiteneinordnungen und ihre Datentypen mit sws-read-classifications. Eine solche Einordnung braucht keine SWS-Entität. Class-Zuordnungen sind davon unabhängig. Ab SWS 0.10 kann {{#sws-set-node:Feldname}} ein vorhandenes #sws-set-Feld als Knotenzusatz-Fallback auswählen; der normale #sws-set-Aufruf setzt weiterhin den Wert. Ein leeres Feld erzeugt keinen Zusatz. Verwende create-page oder update-page an der Wikitext-Quelle. Gib für die Rückleseprüfung swsSetCheck.pairs an. Für eine Vorlage setze title auf eine einbindende Wikiseite.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 500000
+          },
+          "comment": {
+            "type": "string",
+            "minLength": 1
+          },
+          "swsSetCheck": {
+            "type": "object",
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "required": [
+                  "pairs"
+                ]
+              },
+              {
+                "required": [
+                  "fields"
+                ]
+              }
+            ],
+            "description": "Rückleseprüfung des SWS-Einordnungsindex über pairs. fields dient älteren SWS-Versionen. Der Wikitext-Schreibstand wird separat bestätigt.",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "Bei Vorlagen eine einbindende Wikiseite. Ohne Angabe wird die bearbeitete Seite geprüft."
+              },
+              "pairs": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "value"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255,
+                      "description": "Name der Einordnung."
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "description": "Exakter gespeicherter Rohwert."
+                    },
+                    "present": {
+                      "type": "boolean",
+                      "description": "Standard true. false prüft die Entfernung dieses Paars."
+                    }
+                  }
+                }
+              },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "field",
+                    "value"
+                  ],
+                  "properties": {
+                    "field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255,
+                      "description": "Exakter SWS-Feldschlüssel."
+                    },
+                    "value": {
+                      "description": "Gespeicherter SWS-Wert in API-Form, etwa [\"Auswahl-ID\"] bei einer Auswahl. Null prüft das Entfernen eines Wikitext-Werts.",
+                      "type": [
+                        "array",
+                        "number",
+                        "boolean",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string",
+                        "maxLength": 5000
+                      },
+                      "maxItems": 40
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "title",
+          "source",
+          "comment"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "update-page",
+      "description": "Replace the wikitext of an existing page using the revision ID obtained when reading the page. Verwende im Wikitext #sws-value zum Anzeigen gespeicherter Werte und #sws-table für Tabellen. Verwende {{#sws-set:Einordnungsname=Wert}} für eine Seiteneinordnung. Der Aufruf gilt für die Seite, die ihn enthält oder per Vorlage einbindet. Der Aufruf ist standardmäßig unsichtbar. |show zeigt den Wert gemäß Datentyp, |show|nolink ohne Link. Lies vorhandene SWS-Seiteneinordnungen und ihre Datentypen mit sws-read-classifications. Eine solche Einordnung braucht keine SWS-Entität. Class-Zuordnungen sind davon unabhängig. Ab SWS 0.10 kann {{#sws-set-node:Feldname}} ein vorhandenes #sws-set-Feld als Knotenzusatz-Fallback auswählen; der normale #sws-set-Aufruf setzt weiterhin den Wert. Ein leeres Feld erzeugt keinen Zusatz. Verwende create-page oder update-page an der Wikitext-Quelle. Gib für die Rückleseprüfung swsSetCheck.pairs an. Für eine Vorlage setze title auf eine einbindende Wikiseite.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 500000
+          },
+          "comment": {
+            "type": "string",
+            "minLength": 1
+          },
+          "swsSetCheck": {
+            "type": "object",
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "required": [
+                  "pairs"
+                ]
+              },
+              {
+                "required": [
+                  "fields"
+                ]
+              }
+            ],
+            "description": "Rückleseprüfung des SWS-Einordnungsindex über pairs. fields dient älteren SWS-Versionen. Der Wikitext-Schreibstand wird separat bestätigt.",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "description": "Bei Vorlagen eine einbindende Wikiseite. Ohne Angabe wird die bearbeitete Seite geprüft."
+              },
+              "pairs": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "value"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255,
+                      "description": "Name der Einordnung."
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "description": "Exakter gespeicherter Rohwert."
+                    },
+                    "present": {
+                      "type": "boolean",
+                      "description": "Standard true. false prüft die Entfernung dieses Paars."
+                    }
+                  }
+                }
+              },
+              "fields": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 20,
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "field",
+                    "value"
+                  ],
+                  "properties": {
+                    "field": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255,
+                      "description": "Exakter SWS-Feldschlüssel."
+                    },
+                    "value": {
+                      "description": "Gespeicherter SWS-Wert in API-Form, etwa [\"Auswahl-ID\"] bei einer Auswahl. Null prüft das Entfernen eines Wikitext-Werts.",
+                      "type": [
+                        "array",
+                        "number",
+                        "boolean",
+                        "null"
+                      ],
+                      "items": {
+                        "type": "string",
+                        "maxLength": 5000
+                      },
+                      "maxItems": 40
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "baseRevisionId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "title",
+          "source",
+          "comment",
+          "baseRevisionId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "sws-update-schema",
+      "description": "Add or replace field definitions or select the node supplement field on an existing SWS schema, with an approved UAI order. Read the editable schema page first with get-page. Use its exact title and revision. Supply the complete definition for each field being changed; nodeField selects an existing exact field key of an eligible type (not wikitext, wikitextValue, image or relation); null clears the selection. Omission preserves it, and an incompatible field type change is refused.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^|]+$"
+          },
+          "baseRevisionId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "comment": {
+            "type": "string",
+            "minLength": 1
+          },
+          "nodeField": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "One exact field key for the node supplement; null removes the selection; omission preserves it."
+          },
+          "propertyDefinitions": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "required": [
+          "title",
+          "baseRevisionId",
+          "comment"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "propertyDefinitions"
+            ]
+          },
+          {
+            "required": [
+              "nodeField"
+            ]
+          }
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "delete-pages",
+      "description": "Delete one explicit list of wiki pages in a single approval. No title patterns or redirect targets. Review every title before approving. Maximum 100 titles per call.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "titles": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[^|]+$"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "titles",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "move-pages",
+      "description": "Move the explicitly listed source pages to their respective destinations. The default is to leave a redirect. Each item must have a distinct source and destination. Maximum 100 moves per call.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "moves": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "^[^|]+$"
+                },
+                "to": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "^[^|]+$"
+                },
+                "leaveRedirect": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ]
+            }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "moves",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "undelete-pages",
+      "description": "Restore the explicitly listed deleted pages. Restores their archived revisions. If a title exists again, MediaWiki may merge the restored history. Maximum 100 titles per call.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "titles": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[^|]+$"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "titles",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "download-files",
+      "description": "Save the named wiki files in the local staging directory. Existing local files are protected from overwrite.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 25,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[^/\\\\:|]+$"
+            }
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "provider": "mediawiki"
+    },
+    {
+      "name": "upload-files",
+      "description": "Upload explicitly named local files from the staging directory. MediaWiki upload warnings stop that file; existing wiki files are protected from overwrite.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 25,
+            "uniqueItems": true,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "localName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "^[^/\\\\:|]+$"
+                },
+                "filename": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255,
+                  "pattern": "^[^/\\\\:|]+$"
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 20000
+                }
+              },
+              "required": [
+                "localName",
+                "filename"
+              ]
+            }
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "files",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      },
+      "provider": "mediawiki"
+    }
+  ],
+  "optionalTools": [
+    {
+      "name": "class-read-assignments",
+      "description": "Read direct indexed Class assignments of a page (not native categories or SWS #sws-set classifications). Follow nextOffset until null; missing targets have pageId 0. No traversal, wikitext parsing or SWS queries.",
+      "provider": "mediawiki",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          }
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    {
+      "name": "class-read-hierarchy",
+      "description": "Read the indexed upward Class or native category hierarchy as a graph. Nodes list parent keys and optional SWS supplements; cycles and shared parents can occur. graphComplete and complete indicate graph and displayed-path limits; supplementFailed distinguishes unavailable supplements from an empty field. Optionally return the exact server-rendered tree HTML for display testing. Hidden categories follow the authenticated wiki user settings.",
+      "provider": "mediawiki",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          }
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "class",
+              "category"
+            ]
+          },
+          "includeHtml": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "class-read-members",
+      "description": "Read one Class branch (or native category if supported): subassignments, pages and files, each grouped and paginated independently with optional SWS supplements and direct readable member counts. Use a specific group and its next/previous cursor for additional pages. No recursive traversal. Use includeHtml to read the exact rendered branch.",
+      "provider": "mediawiki",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          }
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "class",
+              "category"
+            ]
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "all",
+              "subassignments",
+              "pages",
+              "files"
+            ]
+          },
+          "cursor": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "includeHtml": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "swsbase-get-data-view",
+      "description": "Read own, external and effective values of SWS page entities through SchemaBaseBridge. Use the exact field keys to narrow the response.",
+      "provider": "mediawiki",
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          }
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^|]+$"
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,12}(?:-[a-z0-9]{1,12})*$"
+          },
+          "fields": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    }
+  ],
+  "policies": {
+    "accessPolicy": "Access this wiki exclusively through UAI. Other access paths or external sources require separate, explicit supervisor approval for the specific access. For a page-specific issue, end work on that page and continue with the others without a second pass. Record findings with auftrag.seitenabbruch unless the result already includes seitenabbruch. Stop the order for missing required tools or failures affecting the order as a whole.",
+    "searchIntro": "Gib vor der ersten Wiki-Abfrage zu einer neuen Suchfrage in der ersten Fortschrittsmeldung kurz in eigenen Worten wieder, wie du die Frage verstanden hast.",
+    "swsSearchPolicy": "Ermittle mit sws-list-schemas das zum Thema der Frage passende Schema und lies seine Felddefinitionen mit sws-get-schema. Die im Schema definierten Informationsträger bestimmen, welche Feldwerte du für die Suche und die Antwort stärker gewichtest. Wenn eine Wikiseite mit einer SWS-Tabelle die Arbeitsgrundlage vorgibt, verwende sws-read-table, sofern verfügbar. Übernimm die gespeicherten Tabellenfilter und lies die Seiten über nextCursor fort. Zusätzliche Auswahlregeln für sichtbare Spalten kannst du bei Bedarf über columnFilters eingrenzen, sofern das Werkzeug sie anbietet. Prüfe bei Bedarf die zurückgegebenen Feldwerte auf die gemeinte Bedingung. Nutze SWS und die MediaWiki-Standardsuche gemeinsam. search-page kann mit includeSnippet einen Trefferausschnitt liefern. Führe die Funde je Wiki-Seite zusammen und berücksichtige auch Funde aus nur einem Suchweg. Lies gezielt die SWS-Feldwerte bereits gefundener Seiten. Fragt der Benutzer nach einem Namen oder einer ausgeschriebenen Benennung, verwende zusätzlich sws-search-subjects mit dem Namensbegriff und, soweit bestimmt, dem passenden Schema. Gewichte einen exakten Treffer in den gespeicherten Entitätsbenennungen (labels) höher als einen bloßen Volltexttreffer. Bei einem ausdrücklich gesuchten exakten Seitentitel hat der tatsächliche Seitentitel Vorrang. Prüfe bei gleichnamigen Treffern, welches Schema und welche Seite zur Frage passen. Unterscheiden sich Entitätsbenennung und Seitentitel, zeige beide an und verwende für Links und Einbindungen den tatsächlichen Seitentitel. Bei Funktionsfragen bleiben Kurzbeschreibung und Beschreibung maßgeblich. Nutze sws-query-entities über alle Namensräume hinweg, wenn eine Feldabfrage zusätzliche Funde erschließt. Für Kandidaten aus gespeicherten Textfeldern oder der Entitätsbeschreibung verwende strategy graph, sofern das Werkzeug sie anbietet. UAI prüft diese Kandidaten an den veröffentlichten Entitäten. Graphkandidaten belegen einzelne Treffer. Wenn die Frage Vollständigkeit oder eine belastbare Aussage über fehlende Treffer verlangt, verwende den Schema-Durchlauf ab der ersten Seite und folge seinem Cursor bis zum Ende. Berücksichtige dabei unbestätigte Entitäten. Prüfe von relevanten Treffern aus mit get-page-facts die tatsächlichen Wiki-Kategorien. Nutze passende Kategorien für den Anwendungsbereich und für weitere Treffer und berücksichtige bei Bedarf Einbindungen. Kategorie und Klassenzuordnung sind Hinweise auf die Relevanz. Bei einer offenen Anwendungsfrage gib zunächst einen kurzen belegten Überblick und frage gezielt nach dem Einsatzzweck, falls er die Auswahl beeinflusst. Verwende die Standardsuche auch dann, wenn kein passendes Schema existiert oder die Entitätsabfrage leer bleibt. Für Seiteneinordnungen wie Sprachstufe verwende sws-read-classifications, sofern verfügbar. Für eine vollständige Trefferliste folge nextCursor bis zum Ende. Class-Zuordnungen sind davon unabhängig: Lies direkte Einordnungen mit class-read-assignments, Oberordnungen mit class-read-hierarchy und Untereinordnungen/Einträge mit class-read-members, sofern verfügbar. Für native Kategorien verwende get-category-members mit group und optional includeCounts (vollständige direkte Zählung, null bei unvollständiger Abfrage); bei Bedarf includeStoredCounts zum Vergleich mit den MediaWiki-Zählern; class-read-hierarchy mit type category liest Oberkategorien, class-read-members mit type category (sofern unterstützt) liest gruppierte Unterkategorien, Seiten, Dateien, lesbare direkte Anzahl und SWS-Knotenzusätze. Wenn der Suchweg geprüft werden soll, nenne die verwendeten Felder, die ausgeführte Strategie, die Zahl der geprüften Entitäten und die gemessene Zeit der Feldabfrage.",
+    "mediaWikiSearchPolicy": "Die SWS-Schemasuche ist in dieser Verbindung nicht verfügbar. Verwende die MediaWiki-Standardsuche (search-page).",
+    "swsWikitextGuide": "Verwende im Wikitext #sws-value zum Anzeigen gespeicherter Werte und #sws-table für Tabellen. Verwende {{#sws-set:Einordnungsname=Wert}} für eine Seiteneinordnung. Der Aufruf gilt für die Seite, die ihn enthält oder per Vorlage einbindet. Der Aufruf ist standardmäßig unsichtbar. |show zeigt den Wert gemäß Datentyp, |show|nolink ohne Link. Lies vorhandene SWS-Seiteneinordnungen und ihre Datentypen mit sws-read-classifications. Eine solche Einordnung braucht keine SWS-Entität. Class-Zuordnungen sind davon unabhängig. Ab SWS 0.10 kann {{#sws-set-node:Feldname}} ein vorhandenes #sws-set-Feld als Knotenzusatz-Fallback auswählen; der normale #sws-set-Aufruf setzt weiterhin den Wert. Ein leeres Feld erzeugt keinen Zusatz. Verwende create-page oder update-page an der Wikitext-Quelle. Gib für die Rückleseprüfung swsSetCheck.pairs an. Für eine Vorlage setze title auf eine einbindende Wikiseite."
+  },
+  "limits": {
+    "maxOrderPages": 1000,
+    "maxOrderWrites": 1000,
+    "resultLimit": 500000
+  },
+  "catalogCoverage": {
+    "auftrag": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "uai-save-progress": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "uai-arbeitsstand": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "uai-sws-vorschlaege-pruefen": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "create-page": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools",
+        "coreTools"
+      ]
+    },
+    "update-page": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools",
+        "coreTools"
+      ]
+    },
+    "sws-update-schema": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools",
+        "coreTools"
+      ]
+    },
+    "delete-pages": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools",
+        "coreTools"
+      ]
+    },
+    "move-pages": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools",
+        "coreTools"
+      ]
+    },
+    "undelete-pages": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools",
+        "coreTools"
+      ]
+    },
+    "download-files": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools",
+        "coreTools"
+      ]
+    },
+    "upload-files": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools",
+        "coreTools"
+      ]
+    },
+    "sws-create-subject": {
+      "inCatalogV1": true,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "sws-update-subject": {
+      "inCatalogV1": true,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "sws-delete-subject": {
+      "inCatalogV1": true,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "sws-set-main-subject": {
+      "inCatalogV1": true,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "sws-mint-subject-ids": {
+      "inCatalogV1": true,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "uai-schreibpaket": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "uai-auftragsstatus": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "uai-schreibauftrag-starten": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "uai-connect": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "uai-call": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "fixedTools"
+      ]
+    },
+    "get-page": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "get-page-by-id": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "get-page-properties": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "get-template-documentation": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "get-namespace-info": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "list-pages": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "get-page-facts": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "search-page": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "get-category-members": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "get-page-history": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "get-revision": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "compare-pages": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "check-redirects": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "list-maintenance-pages": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "list-page-usage": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "get-file": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "coreTools"
+      ]
+    },
+    "class-read-assignments": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "optionalTools"
+      ]
+    },
+    "class-read-hierarchy": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "optionalTools"
+      ]
+    },
+    "class-read-members": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "optionalTools"
+      ]
+    },
+    "swsbase-get-data-view": {
+      "inCatalogV1": false,
+      "sourceGroups": [
+        "optionalTools"
+      ]
+    }
+  }
+}

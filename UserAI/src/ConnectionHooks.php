@@ -29,12 +29,23 @@ final class ConnectionHooks {
 				throw new \RuntimeException( 'User AI: Zuerst die vorhandenen SAI-Tabellen mit der MariaDB-Migration aus dem Austauschpaket umbenennen.' );
 			}
 		}
+		$updater->addExtensionTable( 'uai_order_archive', dirname( __DIR__ ) . '/sql/uai_order_archive.sql' );
+		$updater->addExtensionTable( 'uai_order', dirname( __DIR__ ) . '/sql/uai_order.sql' );
 		$updater->addExtensionTable( 'uai_order_counter', dirname( __DIR__ ) . '/sql/uai_order_counter.sql' );
 		$updater->addExtensionTable( 'uai_progress', dirname( __DIR__ ) . '/sql/uai_progress.sql' );
 		$updater->addExtensionField( 'uai_progress', 'uaip_connection', dirname( __DIR__ ) . '/sql/patch-progress-activity.sql' );
 		$updater->addExtensionField( 'uai_progress', 'uaip_report_token', dirname( __DIR__ ) . '/sql/patch-progress-report.sql' );
 		$updater->addExtensionTable( 'uai_connection', dirname( __DIR__ ) . '/sql/uai_connection.sql' );
 		$updater->addExtensionTable( 'uai_order_review', dirname( __DIR__ ) . '/sql/uai_order_review.sql' );
+		foreach ( [ 'created', 'decided', 'decision', 'note' ] as $field ) {
+			$updater->addExtensionField( 'uai_order_review', 'uaior_' . $field,
+				dirname( __DIR__ ) . '/sql/patch-order-review-' . $field . '.sql' );
+		}
+		$updater->addExtensionTable( 'uai_order_event', dirname( __DIR__ ) . '/sql/uai_order_event' . ( $updater->getDB()->getType() === 'sqlite' ? '.sqlite' : '' ) . '.sql' );
+		$updater->addExtensionField( 'uai_order', 'uaio_requester', dirname( __DIR__ ) . '/sql/patch-order-requester.sql' );
+		$updater->addExtensionField( 'uai_order', 'uaio_assignee', dirname( __DIR__ ) . '/sql/patch-order-assignee.sql' );
+		$updater->addExtensionUpdate( [ [ OrderMigration::class, 'migrate' ] ] );
+		$updater->addExtensionIndex( 'uai_order', 'uaio_global_id', dirname( __DIR__ ) . '/sql/patch-order-global-id.sql' );
 	}
 
 	public static function onBeforePageDisplay( \MediaWiki\Output\OutputPage $out, Skin $skin ): void {
@@ -72,9 +83,15 @@ final class ConnectionHooks {
 		$out->setCdnMaxage( 0 );
 		$store = ConnectionGate::store();
 		$pending = $store->findPending( $owner, $actor );
-		$progress = $store->getProgress( $owner, $actor );
+		$canManage = OrderAccess::allowed( $skin->getAuthority() );
+		$progress = $canManage ? $store->getProgress( $owner, $actor ) : null;
 		$reviews = ConnectionGate::reviews();
-		$review = $reviews->pending( $owner, $actor );
+		if ( $progress !== null && $progress->uaip_status === 'completed' &&
+			$reviews->hasConfirmedReport( $owner, $actor, $progress->uaip_task )
+		) {
+			$progress = null;
+		}
+		$review = $canManage ? $reviews->pending( $owner, $actor ) : null;
 		$uncollected = null;
 		if ( $progress !== null && in_array( $progress->uaip_status, [ 'draft', 'fields' ], true ) &&
 			isset( $progress->uaip_report_token )
@@ -201,6 +218,10 @@ final class ConnectionHooks {
 		$request = $context->getRequest();
 		if ( self::mustProtect( $context->getConfig(), $user->getId(), $request ) ) {
 			$module->getMain()->setCacheMode( 'private' );
+			if ( $module->isWriteMode() && !OrderEngine::isExecuting() ) {
+				$message = 'userai-denied';
+				return false;
+			}
 			if ( !ConnectionGate::permits( $context->getConfig(), $context->getAuthority(), $context->getRequest() ) ) {
 				$message = 'userai-connection-required';
 				return false;
@@ -230,6 +251,11 @@ final class ConnectionHooks {
 				return false;
 			}
 			$method = $request->getMethod();
+			if ( !in_array( $method, [ 'GET', 'HEAD', 'OPTIONS' ], true ) &&
+				!( $method === 'POST' && preg_match( '~^/uai/v0/(?:query/(?:sparql|cypher)|subject(?:/E[0-9]+)?/validate)$~D', $path ) ) ) {
+				$error = new HttpException( 'Direct programmatic writes are disabled in UserAI 0.5.', 403 );
+				return false;
+			}
 			if ( in_array( $method, [ 'GET', 'PUT' ], true ) &&
 				preg_match( '~/uai/v0/subject/(E[0-9]{1,20})/?$~D', (string)parse_url( $context->getRequest()->getRequestURL(), PHP_URL_PATH ), $match )
 			) {

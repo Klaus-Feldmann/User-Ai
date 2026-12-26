@@ -35,7 +35,22 @@ $ambiguousQuery = array_replace( $query, [ 'fields' => [ 'Category' ] ] );
 $unknownQuery = array_replace( $query, [ 'fields' => [ 'Unknown' ] ] );
 $englishQuery = array_replace( $query, [ 'fields' => [ 'Short description' ] ] );
 
+$derived = [
+	'descriptions' => $descriptions,
+	'statements' => (object)[ 'FK2' => $statements['FK2'] ],
+	'wikitextStatements' => (object)[ 'FK3' => $statements['FK3'], 'hidden' => [ 'value' => [ 'Omitted' ] ] ],
+];
+$withManual = $derived;
+$withManual['statements'] = (object)[ 'FK3' => [ 'value' => [ 'Different manual value' ] ] ];
+$withEmpty = $derived;
+$withEmpty['statements'] = (object)[ 'FK3' => [ 'value' => [] ] ];
+
 $cases = [
+	'wikitext matches with origin and field projection' => EntitySearch::matchAndProject( $derived, $query ) &&
+		(array)$derived['statements'] === [] &&
+		(array)$derived['wikitextStatements'] === [ 'FK3' => $statements['FK3'] ],
+	'manual value takes precedence over wikitext' => !EntitySearch::matchAndProject( $withManual, $query ),
+	'empty manual value falls back to wikitext' => EntitySearch::matchAndProject( $withEmpty, $query ),
 	'localized fields and filters' => $resolution === null && $localizedQuery['fields'] === [ 'FK2', 'FK3' ] &&
 		$localizedQuery['filters'] === $query['filters'],
 	'localized and key filters agree' => EntitySearch::matches( $descriptions, $statements, $localizedQuery ),

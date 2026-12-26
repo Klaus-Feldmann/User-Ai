@@ -1,4 +1,4 @@
-# User AI
+# User AI 0.6.0
 
 User AI is an independent AEWI extension for MediaWiki. It exposes a
 wiki-managed assistant profile and a catalogue of operations. Its Semantic
@@ -17,3 +17,119 @@ code is distributed under [GPL-2.0-or-later](COPYING).
 The [versioned tool catalog](catalog/README.md) is available to authenticated
 assistant accounts. A protocol-independent reference client is included for
 connections from another MCP server.
+
+## Wiki inspection (0.4.6)
+
+The authenticated, read-only catalog tools `get-site-info` and
+`get-template-data` expose the native MediaWiki Siteinfo and TemplateData APIs
+inside UserAI. Both are available without SWS. The latter reports whether
+TemplateData is installed, and returns the stored metadata rather than
+guessing template parameters. No additional MCP server tool is necessary.
+
+## Schema writes (0.5.0-alpha.7)
+
+The approved order engine supports revision-bound updates and creation of SWS
+schema pages using explicit `contentModel: SWSSchema`. It reuses SWS identity
+reservation and MediaWiki/SWS save validation. The operation includes full
+schema JSON, checks the approved target's model and revision, and verifies the
+read-back content. Entity writes are not yet migrated.
+
+
+## Native code and data page writes (0.5.0-alpha.8)
+
+The same immutable approved order supports explicit contentModel values
+javascript, css, sanitized-css, json and Scribunto. Updates must match the
+current model and exact revision; creation uses the native title default.
+No conversion or permission bypass. TemplateStyles validation and Scribunto
+save validation use the native MediaWiki handlers. JSON is checked for lossless
+native formatting before approval; readback preserves ordered tokens and
+decodes string escapes without losing numeric precision. Other text models
+are verified byte for byte. MediaWiki's OAuth grants, interface-edit rights
+and reauthentication requirements remain in effect.
+
+
+## Content-model summary in review (0.5.0-alpha.9)
+
+The concrete writing approval shows the involved content models and page
+counts directly above the immutable plan. The summary is derived from
+the saved review only; legacy free-form reviews, drafts and reports do
+not infer models. The existing approval and execution rules are unchanged.
+
+## Completion notes and native diagnostics (0.5.0-alpha.10)
+
+The completion review accepts an optional note. Confirming a report acknowledges
+the report, not the success of each operation. Notes remain in the review
+history, order status and logbook. They never authorize another write.
+Native MediaWiki API errors and warnings retain their public codes and messages
+in unconfirmed results, with the stage (preflight, edit or readback).
+The logbook includes recorded failures even if an order halted before its
+last operation. Unexpected internal exceptions remain generic; raw API data,
+credentials and stack traces are not copied into the logbook.
+
+## Central tool catalog and orders (0.6.0-alpha.1)
+
+See [all tools](TOOLS.md) and [update instructions](UPDATE-0.6.0-alpha.1.md).
+Every authorized UAI OAuth account can use the installed reading/search tools;
+order tools and Wiki order pages require membership in the single group
+`uai-editor`. Administer membership using MediaWiki's standard user rights.
+The order logbook is shared by this group. Order numbers are wiki-wide and
+participants and action performers are recorded separately. Restarting a
+stopped order requires fresh approval and never replays confirmed or uncertain
+writes. The previous connections and native MediaWiki authorization remain intact.
+
+## WikiBaseBridge and migrations (0.6.0-alpha.8)
+
+The independent WikiBaseBridge offers stored Wikidata diagnostics through
+`wbb-get-wikidata-status`; SWS is not required. `sws-get-data-view` is available
+only with SWS and WBB. The catalog displays only installed, usable capabilities.
+
+Use UAI for investigation, planning and approved, verified wiki changes
+during individual migrations or adjustments. An existing local Wikibase
+installation is a possible source, not a requirement for SWS or WBB.
+Active local Wikibase integration is not qualified in this release.
+UAI is not an automatic universal converter; administrators remain
+responsible for backups, database and extension updates. Native access
+rights and order approvals always apply. See [upgrade instructions](UPDATE-0.6.0-alpha.8.md).
+
+## Parser and JsonConfig diagnostics (0.6.0-alpha.9)
+
+Use `get-page-parser-errors` for parser warnings, tracking categories and visible error boxes, and `get-jsonconfig-status` for effective Data namespace configuration and optional content resolution. Confirmed completion reports support independent editable notes. See [upgrade instructions](UPDATE-0.6.0-alpha.9.md).
+
+## Chart data diagnostics (0.6.0-alpha.10)
+
+Use `get-page-chart-data` to compare the actual renderer-provided chart specification against source data. The tool reads saved-page parser output and returns the native JSON payload without SVG or surrounding HTML. See [upgrade instructions](UPDATE-0.6.0-alpha.10.md).
+
+## Search backend compatibility (0.6.0-alpha.11)
+
+`search-page` keeps native title search where supported. When the native API explicitly returns `search-title-disabled` and the active search engine is CirrusSearch, UAI uses a quoted `intitle:` expression with text mode instead. Search continuation preserves the selected strategy, and native search diagnostics are forwarded. See [upgrade instructions](UPDATE-0.6.0-alpha.11.md).
+
+
+## External research policy (0.6.0-alpha.12)
+
+Public external research is permitted by default for a UAI wiki task, using
+the AI client's own available tools. An administrator can set
+`$wgUserAIAllowExternalResearch = false;` in LocalSettings.php to instruct
+the assistant not to use external sources for this wiki work. The authenticated
+context exposes `externalResearchAllowed` and the matching `accessPolicy`.
+Wiki access itself remains exclusively through UAI unless explicitly approved.
+External sources must be distinguished and cited; private wiki information and
+credentials must not be sent to external services without authorization.
+
+This is an assistant policy, not a network permission: User AI cannot
+enable, disable, or technically enforce the use of an independent client's
+web search or browser. No external HTTP requests are added to the wiki server.
+A client without research tools does not acquire them from this setting.
+Existing profiles are not rewritten; the supplied default profile no longer
+duplicates the external-research policy. See [upgrade instructions](UPDATE-0.6.0-alpha.12.md).
+
+## ParserProbe (0.6.0-alpha.13)
+
+See [upgrade instructions](UPDATE-0.6.0-alpha.13.md) for the read-only `pprobe-get-page-tests` operation.
+
+## SWS upgrade inspection (0.6.0-alpha.14)
+
+An assigned UAI editor can use `sws-get-upgrade-status` before and after an SWS/WikiBaseBridge migration. The bounded, read-only diagnostic reports loaded versions, relevant tables and queues, and obsolete schema options. Backups and server maintenance remain administrator tasks. See [upgrade instructions](UPDATE-0.6.0-alpha.14.md).
+
+## Regular release 0.6.0
+
+See [upgrade instructions](UPDATE-0.6.0.md). The regular release retains the tested alpha.14 implementation.

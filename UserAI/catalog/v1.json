@@ -10,110 +10,339 @@
   },
   "tools": [
     {
-      "name": "next-order-number",
-      "description": "Nächste Auftragsnummer vergeben.",
-      "annotations": {
-        "readOnlyHint": false
-      },
-      "requiresSws": false,
-      "inputSchema": {
-        "type": "object",
-        "properties": {},
-        "required": [],
-        "additionalProperties": false
-      },
-      "calls": [
-        {
-          "transport": "action",
-          "operation": "next-order-number",
-          "parameters": {}
-        }
-      ]
-    },
-    {
-      "name": "save-progress",
-      "description": "Arbeitsstand im privaten Banner speichern.",
-      "annotations": {
-        "readOnlyHint": false
-      },
-      "requiresSws": false,
+      "name": "sws-read-table",
+      "description": "Read a saved SWS table from its wiki page. Uses the stored filter and column definitions. For #sws-table:Einordnungen, field keys are classification names. Use sws-read-classifications to query classifications without a saved table. Supports searching the full result, ordering and pagination. If the page has multiple tables, select a table number from the returned list. A partial page can have a nextCursor even when rows is empty.",
+      "requiresSws": true,
+      "requiresSwsFactory": "newGetSavedSchemaTableApi",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "task": {
-            "type": "string"
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
           },
-          "status": {
-            "type": "string"
+          "table": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Table number on the wiki page, starting at 1. Omit to use the only table or discover available tables."
           },
-          "summary": {
-            "type": "string"
+          "search": {
+            "type": "string",
+            "maxLength": 250,
+            "description": "Search the visible row values before pagination, using the same search as the wiki table."
           },
-          "reporttoken": {
-            "type": "string"
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Rows per page, default 50. Use a smaller page for long cells."
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "Pass nextCursor unchanged with the same page, table and query settings."
+          },
+          "orderKind": {
+            "type": "string",
+            "enum": [
+              "meta",
+              "field"
+            ]
+          },
+          "order": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "An entity metadata key, schema field key or classification name. Requires orderKind and direction."
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "filterColumn": {
+            "type": "string",
+            "enum": [
+              "show",
+              "hide"
+            ]
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9-]{1,35}$"
+          },
+          "columnFilters": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Additional case-insensitive filters on visible columns, applied to all rows before pagination. All filters must match the same row. Use returned column keys; use kind meta for id, label, description or language.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "field",
+                    "meta"
+                  ]
+                },
+                "key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 250
+                }
+              },
+              "required": [
+                "kind",
+                "key",
+                "value"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
-          "task",
-          "status",
-          "summary"
+          "title"
         ],
         "additionalProperties": false
       },
+      "annotations": {
+        "readOnlyHint": true
+      },
       "calls": [
         {
-          "transport": "action",
-          "operation": "save-progress",
-          "parameters": {
-            "task": "task",
-            "status": "status",
-            "summary": "summary",
-            "reporttoken": "reporttoken"
+          "transport": "rest",
+          "method": "GET",
+          "path": "/uai/v0/saved-schema-table",
+          "operation": "schema-table",
+          "require": [
+            "title"
+          ],
+          "query": {
+            "title": "title",
+            "table": "table",
+            "search": "search",
+            "limit": "limit",
+            "cursor": "cursor",
+            "orderkind": "orderKind",
+            "order": "order",
+            "direction": "direction",
+            "filtercolumn": "filterColumn",
+            "lang": "language",
+            "columnfilters": "encodedColumnFilters"
+          },
+          "when": {
+            "argument": "columnFilters",
+            "present": true
+          },
+          "prepare": [
+            {
+              "kind": "encode-tuples",
+              "source": "columnFilters",
+              "target": "encodedColumnFilters",
+              "keys": [
+                "kind",
+                "key",
+                "value"
+              ]
+            }
+          ]
+        },
+        {
+          "transport": "rest",
+          "method": "GET",
+          "path": "/uai/v0/saved-schema-table",
+          "operation": "schema-table",
+          "require": [
+            "title"
+          ],
+          "query": {
+            "title": "title",
+            "table": "table",
+            "search": "search",
+            "limit": "limit",
+            "cursor": "cursor",
+            "orderkind": "orderKind",
+            "order": "order",
+            "direction": "direction",
+            "filtercolumn": "filterColumn",
+            "lang": "language"
           }
         }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Liest eine gespeicherte SWS-Tabelle einschließlich ihrer Spalten, Filter, Sortierung und Seitennavigation."
     },
     {
-      "name": "clear-reviewed-report",
-      "description": "Den vom Betreuer geprüften Abschlussbericht schließen.",
+      "name": "sws-read-classifications",
+      "description": "Read SWS page classifications from the current readable index. Without a selector, list names with datatype and distinct page counts. With name, list distinct values and page counts. With name and exact raw value, list matching pages. With title or pageId, list assignments for that page and check indexStatus. Follow nextCursor with the same name, value and limit until null. An unconfirmed page status does not establish absence.",
+      "requiresSws": true,
+      "requiresClassifications": true,
       "annotations": {
-        "readOnlyHint": false
+        "title": "Read SWS classifications",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
       },
-      "requiresSws": false,
       "inputSchema": {
         "type": "object",
         "properties": {
-          "task": {
-            "type": "string"
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
           },
-          "reporttoken": {
-            "type": "string"
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Exact raw value. Requires name."
           },
-          "summary": {
-            "type": "string"
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Rows per page for name, value and matching-page lists. Default 50."
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 81
           }
         },
-        "required": [
-          "task",
-          "reporttoken"
-        ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "dependentRequired": {
+          "value": [
+            "name"
+          ]
+        },
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "pageId"
+                  ]
+                },
+                {
+                  "required": [
+                    "name"
+                  ]
+                },
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "cursor"
+                  ]
+                },
+                {
+                  "required": [
+                    "limit"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "required": [
+              "pageId"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "title"
+                  ]
+                },
+                {
+                  "required": [
+                    "name"
+                  ]
+                },
+                {
+                  "required": [
+                    "value"
+                  ]
+                },
+                {
+                  "required": [
+                    "cursor"
+                  ]
+                },
+                {
+                  "required": [
+                    "limit"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "title"
+                  ]
+                },
+                {
+                  "required": [
+                    "pageId"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
       },
       "calls": [
         {
           "transport": "action",
-          "operation": "clear-reviewed-report",
+          "operation": "classifications",
           "parameters": {
-            "task": "task",
-            "reporttoken": "reporttoken",
-            "summary": "summary"
-          }
+            "name": "name",
+            "classificationvalue": "value",
+            "classificationtitle": "title",
+            "pageid": "pageId",
+            "classificationlimit": "limit",
+            "cursor": "cursor"
+          },
+          "response": "json-data"
         }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Fragt Einordnungen aus SWS ohne gespeicherte Tabelle ab."
     },
     {
       "name": "get-agent-context",
-      "description": "Read this authenticated assistant context and wiki profile.",
+      "description": "Read this authenticated assistant context and wiki profile. Set includeToolCatalog=true to discover installed tools, including disabled order tools and their required group.",
       "annotations": {
         "readOnlyHint": true
       },
@@ -121,15 +350,25 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {},
+        "properties": {
+          "includeToolCatalog": {
+            "type": "boolean"
+          }
+        },
         "additionalProperties": false
       },
       "calls": [
         {
           "transport": "action",
-          "operation": "context"
+          "operation": "context",
+          "parameters": {
+            "toolcatalog": "includeToolCatalog"
+          }
         }
-      ]
+      ],
+      "access": "read",
+      "area": "UAI",
+      "descriptionDe": "Liest das KI-Arbeitsprofil und die aktiven Werkzeuge; auf Anforderung auch die installierten, derzeit deaktivierten Werkzeuge samt benötigter Gruppe."
     },
     {
       "name": "get-skill-topic",
@@ -150,7 +389,10 @@
               "query",
               "editing",
               "authentication",
-              "backends"
+              "backends",
+              "search",
+              "wikitext",
+              "workflow"
             ]
           }
         },
@@ -167,7 +409,10 @@
             "topic": "topic"
           }
         }
-      ]
+      ],
+      "access": "read",
+      "area": "UAI",
+      "descriptionDe": "Liest eine ausführliche UAI-Arbeitsanleitung zum gewählten Thema."
     },
     {
       "name": "sws-get-subject",
@@ -226,11 +471,14 @@
           },
           "response": "json-data"
         }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Liest eine SWS-Entität anhand ihrer Kennung."
     },
     {
       "name": "sws-get-page-subjects",
-      "description": "Lists the SWS Subjects attached to a wiki page — each with full structured data — and identifies the page's Main Subject. Enabled only when the wiki has SWS installed. This is the bridge from a wiki page (which you may already have from get-page) into its knowledge-graph data: one call returns every subject's statements, so you don't need to resolve subject IDs first. Dependent Subjects are listed with the hostSubject they belong to. Accepts a page title or a numeric page ID. Pre-1.0: the SWS API may change without notice.",
+      "description": "Lists the SWS Subjects attached to a wiki page — each with full structured data — and identifies the page's Main Subject. Enabled only when the wiki has SWS installed. This is the bridge from a wiki page (which you may already have from get-page) into its knowledge-graph data: one call returns every subject's statements, so you don't need to resolve subject IDs first. For page classifications assigned by #sws-set in current SWS versions, use sws-read-classifications. Dependent Subjects are listed with the hostSubject they belong to. Accepts a page title or a numeric page ID. Pre-1.0: the SWS API may change without notice.",
       "annotations": {
         "title": "Get SWS page subjects",
         "readOnlyHint": true,
@@ -281,7 +529,10 @@
           },
           "response": "json-data"
         }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Liest die SWS-Entitäten einer Wikiseite."
     },
     {
       "name": "sws-list-schemas",
@@ -315,7 +566,10 @@
           },
           "response": "json-data"
         }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Listet die SWS-Schemata seitenweise auf."
     },
     {
       "name": "sws-get-schema",
@@ -352,11 +606,14 @@
           },
           "response": "json-data"
         }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Liest Definition und Felder eines SWS-Schemas."
     },
     {
       "name": "sws-query-entities",
-      "description": "Finds SWS entities by own descriptions and stored schema fields. Use strategy graph for verified text candidates from the native SPARQL projection. Missing graph candidates cannot establish absence or completeness. The default scan reads schema members and supports all existing filters. Follow nextCursor even when a batch is empty. The result reports the strategy used, entities inspected and elapsedMs.",
+      "description": "Finds SWS entities by own descriptions and stored schema fields. Use strategy graph for verified text candidates from the native SPARQL projection. Missing graph candidates cannot establish absence or completeness. The default scan reads schema members and supports all existing filters. Follow nextCursor even when a batch is empty. The result reports the strategy used, entities inspected and elapsedMs. Filters use effective values from statements and wikitextStatements, with nonempty editor values taking precedence. Returned fields retain their source maps.",
       "annotations": {
         "title": "Query SWS entity fields",
         "readOnlyHint": true,
@@ -382,7 +639,10 @@
           },
           "strategy": {
             "type": "string",
-            "enum": ["scan", "graph"],
+            "enum": [
+              "scan",
+              "graph"
+            ],
             "description": "Default scan. Graph checks candidates from stored text fields or own entity descriptions against published entities. Its candidate-only coverage applies even when nextCursor is null."
           },
           "filters": {
@@ -473,7 +733,10 @@
           },
           "response": "json-data"
         }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Fragt SWS-Entitäten mit Filtern, Feldern und Seitennavigation ab."
     },
     {
       "name": "sws-get-query-capabilities",
@@ -497,7 +760,10 @@
           "transport": "action",
           "operation": "backend-capabilities"
         }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Ermittelt die unterstützten SWS-Abfrageverfahren."
     },
     {
       "name": "sws-search-subjects",
@@ -545,682 +811,10 @@
             "limit": "50"
           }
         }
-      ]
-    },
-    {
-      "name": "sws-create-subject",
-      "description": "Creates a new SWS Subject on an existing wiki page and returns its ID, the violations of its Schema it was saved with, and the Subject as saved. Enabled only when the wiki has SWS installed. Set isMain to make it the page's Main Subject (a page has at most one); otherwise it joins the page's other Subjects. Requires the edit right. A statement whose value is empty is dropped. A write that breaks a rule for Dependent Subjects is refused; other violations are warnings unless the wiki enforces validation, which refuses a write that introduces an error-severity one. A Dependent Subject, of a Schema with subjectsAreDependent in sws-get-schema, is created with the Subject that points at it: its ID comes from sws-mint-subject-ids, a relation targets it ({ target: \"<id>\" }), and the Dependent Subject goes in dependentSubjects. Field annotations use fieldNotes; omission preserves existing notes on update. Pre-validate statement values with sws-validate-subject. Pre-1.0: the SWS API may change without notice.",
-      "annotations": {
-        "title": "Create SWS subject",
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "requiresSws": true,
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "identityLanguage": {
-            "description": "Language code of the own default identity, e.g. de.",
-            "type": "string",
-            "minLength": 1
-          },
-          "labels": {
-            "description": "Own labels keyed by language code. Omit to preserve existing labels on update.",
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "minLength": 1
-            },
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "descriptions": {
-            "description": "Own descriptions keyed by language code. Omit to preserve existing descriptions on update.",
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "minLength": 1
-            },
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "id": {
-            "description": "Unused Subject ID from sws-mint-subject-ids. Omit to let SWS allocate it.",
-            "type": "string",
-            "minLength": 1
-          },
-          "title": {
-            "description": "Wiki page title to attach the Subject to. Provide this OR pageId.",
-            "type": "string",
-            "minLength": 1
-          },
-          "pageId": {
-            "description": "Numeric MediaWiki page ID. Provide this OR title.",
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
-          },
-          "isMain": {
-            "description": "When true, create the page's Main Subject (at most one per page) instead of one of its other Subjects. Defaults to false.",
-            "type": "boolean"
-          },
-          "label": {
-            "description": "Display label for the new Subject. Omit, or pass an empty string, for a Subject without one: a Main Subject is then shown under its page title, any other Subject under its Schema name.",
-            "type": "string"
-          },
-          "schema": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Name of an existing Schema (entity type) the Subject instantiates. Discover names with sws-list-schemas."
-          },
-          "statements": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {
-              "type": "object",
-              "properties": {
-                "propertyType": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "The property's type. The key is propertyType, NOT the `type` key read tools return."
-                },
-                "value": {
-                  "description": "Value shaped by propertyType: text/url/date/dateTime → array of strings (date \"2020-12-31\", dateTime \"2020-12-31T14:30:00Z\", with Z or an offset); select → array of option IDs (resolve labels via sws-get-schema); number → a number; boolean → a boolean; relation → array of { target: \"<subjectId>\" }; monolingualText → array of { text, language }."
-                }
-              },
-              "required": [
-                "propertyType",
-                "value"
-              ]
-            },
-            "description": "Map of property name → { propertyType, value }. Validate first with sws-validate-subject."
-          },
-          "fieldNotes": {
-            "description": "Author notes keyed by exact Schema field name, separate from statements. Omission preserves existing notes on update; a supplied map replaces all notes, and {} clears them. Plain text or Wikitext follows the Schema setting. Requires SWS 0.2.02 or later.",
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "minLength": 1
-            },
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "dependentSubjects": {
-            "description": "Dependent Subjects to create in the same revision, each the target of a relation in statements or in another item of this list.",
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "An unused Subject ID from sws-mint-subject-ids, creating the Dependent Subject, or the ID of a Dependent Subject this Subject reaches, replacing it."
-                },
-                "identityLanguage": {
-                  "description": "Language code of the own default identity, e.g. de.",
-                  "type": "string",
-                  "minLength": 1
-                },
-                "labels": {
-                  "description": "Own labels keyed by language code. Omit to preserve existing labels on update.",
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "additionalProperties": {
-                    "type": "string"
-                  }
-                },
-                "descriptions": {
-                  "description": "Own descriptions keyed by language code. Omit to preserve existing descriptions on update.",
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "additionalProperties": {
-                    "type": "string"
-                  }
-                },
-                "fieldKeyVersion": {
-                  "description": "Field-key version returned by reading this Dependent Subject; pass it back on replacement.",
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "schema": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "Name of a Schema whose Subjects are dependent."
-                },
-                "fieldNotes": {
-                  "description": "Author notes keyed by exact Schema field name. Omit to preserve existing notes; {} clears them. Requires SWS 0.2.02 or later.",
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "additionalProperties": {
-                    "type": "string"
-                  }
-                },
-                "statements": {
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "additionalProperties": {
-                    "type": "object",
-                    "properties": {
-                      "propertyType": {
-                        "type": "string",
-                        "minLength": 1,
-                        "description": "The property's type. The key is propertyType, NOT the `type` key read tools return."
-                      },
-                      "value": {
-                        "description": "Value shaped by propertyType: text/url/date/dateTime → array of strings (date \"2020-12-31\", dateTime \"2020-12-31T14:30:00Z\", with Z or an offset); select → array of option IDs (resolve labels via sws-get-schema); number → a number; boolean → a boolean; relation → array of { target: \"<subjectId>\" }; monolingualText → array of { text, language }."
-                      }
-                    },
-                    "required": [
-                      "propertyType",
-                      "value"
-                    ]
-                  },
-                  "description": "The Dependent Subject's statement map, shaped as for the Subject itself."
-                }
-              },
-              "required": [
-                "id",
-                "schema",
-                "statements"
-              ]
-            }
-          },
-          "comment": {
-            "description": "Optional edit summary.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "schema",
-          "statements"
-        ],
-        "additionalProperties": false,
-        "oneOf": [
-          {
-            "required": [
-              "title"
-            ]
-          },
-          {
-            "required": [
-              "pageId"
-            ]
-          }
-        ]
-      },
-      "calls": [
-        {
-          "transport": "rest",
-          "operation": "create-main-subject",
-          "method": "POST",
-          "path": "/uai/v0/page/{pageId}/mainSubject",
-          "csrf": true,
-          "when": {
-            "argument": "isMain",
-            "equals": true
-          },
-          "pathArguments": {
-            "pageId": "pageId"
-          },
-          "body": [
-            "id",
-            "schema",
-            "label",
-            "identityLanguage",
-            "labels",
-            "descriptions",
-            "statements",
-            "fieldNotes",
-            "dependentSubjects",
-            "comment"
-          ],
-          "prepare": [
-            "resolve-page-id",
-            "initialize-identity"
-          ]
-        },
-        {
-          "transport": "rest",
-          "operation": "create-subject",
-          "method": "POST",
-          "path": "/uai/v0/page/{pageId}/subjects",
-          "csrf": true,
-          "pathArguments": {
-            "pageId": "pageId"
-          },
-          "body": [
-            "id",
-            "schema",
-            "label",
-            "identityLanguage",
-            "labels",
-            "descriptions",
-            "statements",
-            "fieldNotes",
-            "dependentSubjects",
-            "comment"
-          ],
-          "prepare": [
-            "resolve-page-id",
-            "initialize-identity"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "sws-update-subject",
-      "description": "Submit one Subject update at a time. After each update, read back that Subject and report the confirmed checkpoint before submitting the next write. If the app stops returning a result, report the outstanding Subject ID and verify its current revision before any retry. Replaces a SWS Subject's label and statements — a FULL replace: an omitted or empty label is cleared, property names absent from `statements` are deleted, and {} clears all statements. Returns the violations of its Schema the Subject was saved with, and the Subject as saved. Enabled only when the wiki has SWS installed. The Subject's id, schema and page are immutable. Requires the edit right. Read the current state with sws-get-subject (latest=true) first and pass back fieldKeyVersion if returned. Dependent Subjects are written through dependentSubjects as with sws-create-subject, and passing the ID of one this Subject reaches replaces it; dropping the last relation to a Dependent Subject deletes it. A write that breaks a rule for Dependent Subjects is refused; other violations are warnings unless the wiki enforces validation, which refuses a write that introduces an error-severity one. Field annotations use fieldNotes; omission preserves existing notes on update. Pre-validate statement values with sws-validate-subject. Pre-1.0: the SWS API may change without notice.",
-      "annotations": {
-        "title": "Update SWS subject",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "requiresSws": true,
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "baseRevisionId": {
-            "description": "Latest hosting page revision read with get-page. With UAI Beta.1 a changed revision is rejected as a conflict.",
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
-          },
-          "identityLanguage": {
-            "description": "Language code of the own default identity, e.g. de.",
-            "type": "string",
-            "minLength": 1
-          },
-          "labels": {
-            "description": "Own labels keyed by language code. Omit to preserve existing labels on update.",
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "minLength": 1
-            },
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "descriptions": {
-            "description": "Own descriptions keyed by language code. Omit to preserve existing descriptions on update.",
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "minLength": 1
-            },
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "fieldKeyVersion": {
-            "description": "Field-key version returned by sws-get-subject. Pass it back when replacing statements after a field rename.",
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Subject ID to replace (starts with s…). Resolve one with sws-search-subjects."
-          },
-          "label": {
-            "description": "New display label. Omit it, or pass an empty string, to clear the label, as a Dependent Subject (one with hostSubject) requires.",
-            "type": "string"
-          },
-          "statements": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {
-              "type": "object",
-              "properties": {
-                "propertyType": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "The property's type. The key is propertyType, NOT the `type` key read tools return."
-                },
-                "value": {
-                  "description": "Value shaped by propertyType: text/url/date/dateTime → array of strings (date \"2020-12-31\", dateTime \"2020-12-31T14:30:00Z\", with Z or an offset); select → array of option IDs (resolve labels via sws-get-schema); number → a number; boolean → a boolean; relation → array of { target: \"<subjectId>\" }; monolingualText → array of { text, language }."
-                }
-              },
-              "required": [
-                "propertyType",
-                "value"
-              ]
-            },
-            "description": "Full replacement statement map (property name → { propertyType, value }). Property names absent from this map are deleted; pass {} to clear all statements."
-          },
-          "fieldNotes": {
-            "description": "Author notes keyed by exact Schema field name, separate from statements. Omission preserves existing notes on update; a supplied map replaces all notes, and {} clears them. Plain text or Wikitext follows the Schema setting. Requires SWS 0.2.02 or later.",
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "minLength": 1
-            },
-            "additionalProperties": {
-              "type": "string"
-            }
-          },
-          "dependentSubjects": {
-            "description": "Dependent Subjects to create or replace in the same revision, each the target of a relation in statements or in another item of this list.",
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "An unused Subject ID from sws-mint-subject-ids, creating the Dependent Subject, or the ID of a Dependent Subject this Subject reaches, replacing it."
-                },
-                "identityLanguage": {
-                  "description": "Language code of the own default identity, e.g. de.",
-                  "type": "string",
-                  "minLength": 1
-                },
-                "labels": {
-                  "description": "Own labels keyed by language code. Omit to preserve existing labels on update.",
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "additionalProperties": {
-                    "type": "string"
-                  }
-                },
-                "descriptions": {
-                  "description": "Own descriptions keyed by language code. Omit to preserve existing descriptions on update.",
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "additionalProperties": {
-                    "type": "string"
-                  }
-                },
-                "fieldKeyVersion": {
-                  "description": "Field-key version returned by reading this Dependent Subject; pass it back on replacement.",
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9007199254740991
-                },
-                "schema": {
-                  "type": "string",
-                  "minLength": 1,
-                  "description": "Name of a Schema whose Subjects are dependent."
-                },
-                "fieldNotes": {
-                  "description": "Author notes keyed by exact Schema field name. Omit to preserve existing notes; {} clears them. Requires SWS 0.2.02 or later.",
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "additionalProperties": {
-                    "type": "string"
-                  }
-                },
-                "statements": {
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "additionalProperties": {
-                    "type": "object",
-                    "properties": {
-                      "propertyType": {
-                        "type": "string",
-                        "minLength": 1,
-                        "description": "The property's type. The key is propertyType, NOT the `type` key read tools return."
-                      },
-                      "value": {
-                        "description": "Value shaped by propertyType: text/url/date/dateTime → array of strings (date \"2020-12-31\", dateTime \"2020-12-31T14:30:00Z\", with Z or an offset); select → array of option IDs (resolve labels via sws-get-schema); number → a number; boolean → a boolean; relation → array of { target: \"<subjectId>\" }; monolingualText → array of { text, language }."
-                      }
-                    },
-                    "required": [
-                      "propertyType",
-                      "value"
-                    ]
-                  },
-                  "description": "The Dependent Subject's statement map, shaped as for the Subject itself."
-                }
-              },
-              "required": [
-                "id",
-                "schema",
-                "statements"
-              ]
-            }
-          },
-          "comment": {
-            "description": "Optional edit summary.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "statements"
-        ],
-        "additionalProperties": false
-      },
-      "calls": [
-        {
-          "transport": "rest",
-          "operation": "update-subject",
-          "method": "PUT",
-          "path": "/uai/v0/subject/{subjectId}",
-          "csrf": true,
-          "pathArguments": {
-            "subjectId": "id"
-          },
-          "body": [
-            "baseRevisionId",
-            "fieldKeyVersion",
-            "label",
-            "identityLanguage",
-            "labels",
-            "descriptions",
-            "statements",
-            "fieldNotes",
-            "dependentSubjects",
-            "comment"
-          ],
-          "prepare": [
-            "merge-current-identity"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "sws-delete-subject",
-      "description": "Deletes one SWS Subject by ID from its page, together with its Dependent Subjects. Enabled only when the wiki has SWS installed. Relations that other Subjects hold to a standalone Subject stay, pointing at a Subject that no longer exists; deleting a Dependent Subject removes the relations to it, editing its Host Subject. Requires the edit right. Pre-1.0: the SWS API may change without notice.",
-      "annotations": {
-        "title": "Delete SWS subject",
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "requiresSws": true,
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "minLength": 1,
-            "description": "Subject ID to delete (starts with s…). Resolve one with sws-search-subjects."
-          },
-          "comment": {
-            "description": "Optional edit summary.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "additionalProperties": false
-      },
-      "calls": [
-        {
-          "transport": "rest",
-          "operation": "delete-subject",
-          "method": "DELETE",
-          "path": "/uai/v0/subject/{subjectId}",
-          "csrf": true,
-          "pathArguments": {
-            "subjectId": "id"
-          },
-          "body": [
-            "comment"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "sws-set-main-subject",
-      "description": "Sets which existing Subject on a wiki page is its Main Subject, or clears it. Enabled only when the wiki has SWS installed. Pass subjectId to promote one of the page's other Subjects, or null to clear the Main Subject. A Dependent Subject cannot be a Main Subject. This differs from sws-create-subject with isMain, which creates a NEW main Subject. Requires the edit right. Pre-1.0: the SWS API may change without notice.",
-      "annotations": {
-        "title": "Set SWS main subject",
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "requiresSws": true,
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "title": {
-            "description": "Wiki page title. Provide this OR pageId.",
-            "type": "string",
-            "minLength": 1
-          },
-          "pageId": {
-            "description": "Numeric MediaWiki page ID. Provide this OR title.",
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
-          },
-          "subjectId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Persistent Subject ID on this page to promote to Main Subject, or null to clear the Main Subject."
-          },
-          "comment": {
-            "description": "Optional edit summary.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "subjectId"
-        ],
-        "additionalProperties": false,
-        "oneOf": [
-          {
-            "required": [
-              "title"
-            ]
-          },
-          {
-            "required": [
-              "pageId"
-            ]
-          }
-        ]
-      },
-      "calls": [
-        {
-          "transport": "rest",
-          "operation": "set-main-subject",
-          "method": "PUT",
-          "path": "/uai/v0/page/{pageId}/mainSubject",
-          "csrf": true,
-          "prepare": [
-            "resolve-page-id"
-          ],
-          "pathArguments": {
-            "pageId": "pageId"
-          },
-          "body": [
-            "subjectId",
-            "comment"
-          ]
-        }
-      ]
-    },
-    {
-      "name": "sws-mint-subject-ids",
-      "description": "Mints unused SWS Subject IDs and returns them as subjectIds, reserving them for subsequent writes. Requires edit access. Enabled only when the wiki has SWS installed. A minted ID lets a relation target a Subject in the same write that creates it: the ID of each Dependent Subject passed in the dependentSubjects of sws-create-subject or sws-update-subject. Pre-1.0: the SWS API may change without notice.",
-      "annotations": {
-        "title": "Mint SWS subject IDs",
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": false,
-        "openWorldHint": true
-      },
-      "requiresSws": true,
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "properties": {
-          "count": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 1000,
-            "description": "Number of Subject IDs to mint."
-          }
-        },
-        "required": [
-          "count"
-        ],
-        "additionalProperties": false
-      },
-      "calls": [
-        {
-          "transport": "rest",
-          "operation": "mint-subject-ids",
-          "method": "POST",
-          "path": "/uai/v0/subject-ids",
-          "csrf": true,
-          "body": [
-            "count"
-          ]
-        }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Sucht nach SWS-Entitäten."
     },
     {
       "name": "sws-validate-subject",
@@ -1321,11 +915,14 @@
             "statements"
           ]
         }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Prüft eine SWS-Entität anhand ihres Schemas."
     },
     {
       "name": "sws-sparql-query",
-      "description": "Runs read-only SPARQL SELECT or ASK through SWS against its first configured SPARQL store. Enabled with SemanticWikiSchema and hidden after a missing store is detected. sws-get-query-capabilities distinguishes configuration from connectivity and freshness. Returns a W3C result document inside document, preserving binding metadata. This is distinct from wikibase-query: it targets SWS RDF, not a Wikibase query service. Oversized results are refused rather than silently truncated; narrow with LIMIT and filters. For queries over schema fields, determine their actual RDF projection first; ordinary full-text/category searches need no graph/schema preflight. Unknown backend configuration is advisory, not a call prohibition.",
+      "description": "Runs read-only SPARQL SELECT or ASK through SWS against its first configured SPARQL store. Offered only with SemanticWikiSchema and a configured SPARQL store. sws-get-query-capabilities distinguishes configuration from connectivity and freshness. Returns a W3C result document inside document, preserving binding metadata. This is distinct from wikibase-query: it targets SWS RDF, not a Wikibase query service. Oversized results are refused rather than silently truncated; narrow with LIMIT and filters. For queries over schema fields, determine their actual RDF projection first; ordinary full-text/category searches need no graph/schema preflight. Configuration does not guarantee connectivity or freshness.",
       "annotations": {
         "title": "Query SWS SPARQL store",
         "readOnlyHint": true,
@@ -1334,6 +931,8 @@
         "openWorldHint": true
       },
       "requiresSws": true,
+      "requiresBackend": "sparql",
+      "requiresSwsFactory": "newSparqlQueryApi",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1361,11 +960,14 @@
           ],
           "backend": "sparql"
         }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Führt eine lesende SPARQL-Abfrage gegen den konfigurierten SWS-Datenspeicher aus."
     },
     {
       "name": "sws-cypher-query",
-      "description": "Runs a read-only Cypher query against the wiki's SWS knowledge graph (Neo4j) and returns rows. Enabled only when the wiki has SWS installed; the query endpoint exists only where SWS has a Neo4j backend.\n\nDiscover the data model first — the graph CANNOT be introspected from Cypher (CALL db.labels(), db.schema.* and all procedure calls are rejected as not-read-only). Use sws-list-schemas for the entity types, then sws-get-schema for a type's properties and relations.\n\nGraph model:\n- Subjects are nodes labelled `:Subject` plus a per-schema label, e.g. (s:Subject:Person). Subject node properties are the schema's properties plus `id` and `name`. `name` is the Subject's label, or a Main Subject's page title when it has no label, and is absent otherwise.\n- Pages are (:Page) nodes linked by (:Page)-[:HasSubject {isMain, isDependent}]->(:Subject). Subject-to-subject relations are edges typed by the relation property's name (see sws-get-schema): (c:Subject:Company)-[:`Main product`]->(p:Subject:Product).\n- A node labelled only `:Subject` is a stub: the target of a relation whose Subject was deleted or not yet created.\n- Statement values are lists, except `number` and `boolean` values, which are single: match with 'Germany' IN s.Country, not s.Country = 'Germany'. `select` parts are opaque option IDs (e.g. o1abc…), not labels — decode them with sws-get-schema. `date` and `dateTime` parts are Neo4j dates and datetimes; `monolingualText` parts are `text@language` strings.\n\nGotchas:\n- Whole nodes come back as { id, labels, properties }, where id is Neo4j's internal node ID and the Subject ID is properties.id; projecting the properties needed keeps rows small.\n- Plain list values (labels(n), collect(...)) come back as 1-indexed JSON objects ({\"1\":…,\"2\":…}), not arrays.\n- Read-only only; write clauses are rejected.\n\nLimits: ~5,000 rows / 30s by default (50,000 / 300s with the apihighlimits right). When `truncated` is true, narrow with WHERE or add LIMIT/SKIP. Pre-1.0: the SWS API may change without notice.\n\nExample:\n  cypher: MATCH (s:Subject:Person) WHERE s.`Birth year` > $minYear RETURN s.name AS name, s.`Birth year` AS year ORDER BY year\n  parameters: { \"minYear\": 2000 }",
+      "description": "Runs a read-only Cypher query against the wiki's SWS knowledge graph (Neo4j) and returns rows. Offered only with SemanticWikiSchema and a configured Neo4j backend.\n\nDiscover the data model first — the graph CANNOT be introspected from Cypher (CALL db.labels(), db.schema.* and all procedure calls are rejected as not-read-only). Use sws-list-schemas for the entity types, then sws-get-schema for a type's properties and relations.\n\nGraph model:\n- Subjects are nodes labelled `:Subject` plus a per-schema label, e.g. (s:Subject:Person). Subject node properties are the schema's properties plus `id` and `name`. `name` is the Subject's label, or a Main Subject's page title when it has no label, and is absent otherwise.\n- Pages are (:Page) nodes linked by (:Page)-[:HasSubject {isMain, isDependent}]->(:Subject). Subject-to-subject relations are edges typed by the relation property's name (see sws-get-schema): (c:Subject:Company)-[:`Main product`]->(p:Subject:Product).\n- A node labelled only `:Subject` is a stub: the target of a relation whose Subject was deleted or not yet created.\n- Statement values are lists, except `number` and `boolean` values, which are single: match with 'Germany' IN s.Country, not s.Country = 'Germany'. `select` parts are opaque option IDs (e.g. o1abc…), not labels — decode them with sws-get-schema. `date` and `dateTime` parts are Neo4j dates and datetimes; `monolingualText` parts are `text@language` strings.\n\nGotchas:\n- Whole nodes come back as { id, labels, properties }, where id is Neo4j's internal node ID and the Subject ID is properties.id; projecting the properties needed keeps rows small.\n- Plain list values (labels(n), collect(...)) come back as 1-indexed JSON objects ({\"1\":…,\"2\":…}), not arrays.\n- Read-only only; write clauses are rejected.\n\nLimits: ~5,000 rows / 30s by default (50,000 / 300s with the apihighlimits right). When `truncated` is true, narrow with WHERE or add LIMIT/SKIP. Pre-1.0: the SWS API may change without notice.\n\nExample:\n  cypher: MATCH (s:Subject:Person) WHERE s.`Birth year` > $minYear RETURN s.name AS name, s.`Birth year` AS year ORDER BY year\n  parameters: { \"minYear\": 2000 }",
       "annotations": {
         "title": "Run SWS Cypher query",
         "readOnlyHint": true,
@@ -1374,6 +976,8 @@
         "openWorldHint": true
       },
       "requiresSws": true,
+      "requiresBackend": "cypher",
+      "requiresSwsFactory": "newCypherQueryApi",
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1410,11 +1014,14 @@
           ],
           "backend": "cypher"
         }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Führt eine lesende Cypher-Abfrage gegen den konfigurierten SWS-Datenspeicher aus."
     },
     {
       "name": "sws-get-processing-status",
-      "description": "Reads existing SWS processing evidence for one wiki page or local E-ID: published revision, recent processing observation, dependency freshness, stored source attempt/success metadata and observed SMW writes. Requires action=swsprocessingstatus. Unlike swsbase-get-data-view it does not resolve live sources or return values. It never parses, saves, refreshes or queues work. Missing or expired evidence is unknown, not a processing failure. Queue execution and RDF delivery remain explicitly unverified. A successful SMW write observation is not a store read-back. Oversized reports are refused; narrow by entity and/or field.",
+      "description": "Reads existing SWS processing evidence for one wiki page or local E-ID: published revision, recent processing observation, dependency freshness, stored source attempt/success metadata. Requires action=swsprocessingstatus. Unlike sws-get-data-view it does not resolve live sources or return values. It never parses, saves, refreshes or queues work. Missing or expired evidence is unknown, not a processing failure. Queue execution and RDF delivery remain explicitly unverified. Oversized reports are refused; narrow by entity and/or field.",
       "annotations": {
         "title": "Get SWS processing status",
         "readOnlyHint": true,
@@ -1486,7 +1093,2050 @@
           },
           "responseKey": "swsprocessingstatus"
         }
-      ]
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Liest den Verarbeitungsstand von SWS.",
+      "requiresApiModule": "swsprocessingstatus"
+    },
+    {
+      "name": "sws-get-upgrade-status",
+      "description": "Read-only SWS/WBB migration preflight for UAI editors, also on the old SWS 1.0.0 runtime. Reports loaded extension versions, fixed legacy/new Bridge table presence and conflicts, legacy Wikidata metadata presence (not cache contents), and observed queued/claimed/delayed/abandoned counts for registered relevant job types. Scans current authorized nonredirect SWS schema revisions for obsolete fieldNotes.annotate flags. Follow schemaScan.nextAfterPageId until null; batchComplete=false means coverage incomplete. No CLI, files, raw configuration, SQL input, source requests, parser execution, edits or migration. A zero queue count does not prove quiescence. Backups, Composer, PHP workers and migration execution remain administrator checks.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "afterPageId": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "sws-get-upgrade-status"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "SWS",
+      "requiresSws": true,
+      "descriptionDe": "Prüft lesend den SWS-/WBB-Migrationsstand, alte Tabellen, relevante Jobtypen und veraltete Schema-Optionen. Keine Migration oder Serverbefehle."
+    },
+    {
+      "name": "get-site-info",
+      "description": "Read this wiki’s native MediaWiki site information: general information (including MediaWiki version), installed extensions with their reported versions, skins, namespaces and namespace aliases. No server secrets, private configuration, external connections or write access.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "requiresSws": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "site-info",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest native MediaWiki-System- und Wikiinformationen."
+    },
+    {
+      "name": "get-template-data",
+      "description": "Read the actual stored TemplateData of one local template as exposed by the native TemplateData API, including parameter definitions, order, required/suggested flags and maps (e.g. Citoid). Not inferred from raw wikitext or page properties. Accepts a name or full template title; does not follow redirects. Optional language selects localized fields. Status distinguishes ok, missing, unreadable, no-template-data and extension-unavailable.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "requiresSws": false,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9-]{1,35}$"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "template-data",
+          "parameters": {
+            "templatetitle": "title",
+            "templatelanguage": "language"
+          },
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest die gespeicherten TemplateData-Angaben einer Vorlage."
+    },
+    {
+      "name": "get-page",
+      "description": "Read a local wiki page by title. Returns status ok with native page data, missing for an authorized title without a local page, or not-readable when read access is denied (without confirming existence). Technical failures are tool errors. Set metadataOnly to omit wikitext.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "metadataOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-page"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest eine Wikiseite einschließlich Revisionsnummer, Inhaltsmodell und Quelltext oder Metadaten."
+    },
+    {
+      "name": "get-pages",
+      "description": "Read current revisions of up to 50 explicit page IDs or titles in one native MediaWiki query, without following redirects. Returns items in request order: status ok includes title, pageId, namespace, revisionId, redirect, contentModel and complete source (unless metadataOnly). unavailable, source-unavailable, too-large and deferred are not valid write bases. Retry only deferred entries in smaller read batches; never infer absence from unavailable. No source truncation. Response size is bounded.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "titles": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[^|]+$"
+            }
+          },
+          "pageIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "metadataOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "oneOf": [
+          {
+            "required": [
+              "titles"
+            ]
+          },
+          {
+            "required": [
+              "pageIds"
+            ]
+          }
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-pages"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest mehrere Seiten mit ihren Quelltexten und Revisionen in einem Paket."
+    },
+    {
+      "name": "get-page-by-id",
+      "description": "Read title and revision metadata for a page ID. Set includeSource to also read its own wikitext without following redirects. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pageId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "includeSource": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pageId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-page-by-id"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest eine Seite anhand ihrer numerischen Seitenkennung."
+    },
+    {
+      "name": "get-page-script-errors",
+      "description": "Read the native Scribunto runtime error messages and Lua stack traces of a saved readable local page, using MediaWiki's parser output. Returns revisionId, errorCount, errors and complete (false if diagnostics are missing or truncated). No arbitrary Lua or unsaved code execution, no page edits, no CodeMirror lint warnings. Parse may run ordinary saved page transclusions and update caches. An empty result concerns that parser output, not historical tracking-category membership.",
+      "requiresExtension": "Scribunto",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-page-script-errors"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest native Scribunto-Laufzeitfehlermeldungen und Lua-Aufruflisten einer gespeicherten lesbaren Wikiseite aus der Parserausgabe, ohne Seitenänderungen."
+    },
+    {
+      "name": "get-page-parser-errors",
+      "description": "Read native parser warnings, registered tracking categories present in a saved readable page parse, and visible error-box text. Error boxes may be authored content; their source is not inferred. No full HTML or arbitrary wikitext execution. Bounded diagnostics; empty output does not rule out hidden errors or stale category membership. Use get-page-script-errors for Lua traces. Parsing can update caches.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-page-parser-errors"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest Parserwarnungen, Wartungskategorien und sichtbare Fehlermeldungen einer gespeicherten lesbaren Seite."
+    },
+    {
+      "name": "get-page-chart-data",
+      "description": "Read the native Chart browser payload (including spec, axes and series data) from wiki-chart elements in a saved readable page parse, in document order. Zero-based offset and limit paginate charts; complete is true only when the entire page is returned with valid payloads. Missing, invalid or oversized payloads are explicit, not truncated. No raw HTML, SVG, browser execution, arbitrary wikitext or page writes. Parsing may refresh caches. The payload is renderer output, not proof of correct data or actual browser display; definition names are not guaranteed to be present. Use get-page-parser-errors for failed chart rendering.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 6
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-page-chart-data"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest die nativen Chart-Diagrammdaten (Achsen, Datenreihen und Werte) einer gespeicherten lesbaren Seite aus der Parserausgabe. Keine Seitenänderungen oder Browser-Ausführung.",
+      "requiresExtension": "Chart"
+    },
+    {
+      "name": "get-jsonconfig-status",
+      "description": "Inspect effective JsonConfig Data namespace models and local or remote storage mode. Optional Data page title checks local existence and matching model. Set probe=true to resolve through native JsonConfig for a local model or public Wikimedia Commons only, possibly using the cache or making a remote request. Unresolved does not distinguish absent content from upstream failure. No credentials, arbitrary URLs, raw config, or writes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "probe": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-jsonconfig-status"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Prüft wirksame JsonConfig-Datenmodelle, lokale oder entfernte Speicherung, Seitenstatus und optional native Auflösung.",
+      "requiresExtension": "JsonConfig"
+    },
+    {
+      "name": "get-page-properties",
+      "description": "Read stored MediaWiki page properties (page_props) via MediaWiki PageProps after page read authorization, without following redirects. Use title or pageId. Optionally select exact property names or filter by a literal prefix, e.g. sws- or sws-node-key-. Returns the page revision ID and readable stored property values; they are parser/index metadata and may be stale. Internal TemplateData and binary values are omitted and listed in omittedPageProperties; use get-template-data for TemplateData. For SWS compare sws-class-revision with revisionId. Does not expose SQL, raw table access or sort keys. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "prefix": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "propertyNames": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[^|]+$"
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          }
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-page-properties"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest die gespeicherten Seiteneigenschaften (page_props)."
+    },
+    {
+      "name": "get-template-documentation",
+      "description": "Read the /Doku subpage of a template unless a different documentation title is provided. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "type": "string",
+            "minLength": 1
+          },
+          "documentationTitle": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-template-documentation"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest die zugehörige Dokumentationsseite einer Vorlage."
+    },
+    {
+      "name": "get-namespace-info",
+      "description": "Discover actual namespace IDs, local names and aliases in the connected wiki. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-namespace-info"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest die Namensräume und deren Eigenschaften."
+    },
+    {
+      "name": "list-pages",
+      "description": "List pages in a namespace. Results use the native MediaWiki allpages format, with nextCursor; follow it until null. UserAI 0.5 returns native wiki data; no legacy response compatibility. Up to 500 compact entries per call. Use prefix to discover variants of a template or other page title.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "namespace": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "redirects": {
+            "type": "string",
+            "enum": [
+              "all",
+              "redirects",
+              "nonredirects"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "prefix": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Literal native title prefix within the selected namespace, without the namespace prefix."
+          }
+        },
+        "required": [
+          "namespace"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "list-pages"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Listet Wikiseiten nach Namensraum und optionalem Titelpräfix auf."
+    },
+    {
+      "name": "get-page-facts",
+      "description": "Read all direct categories for explicitly listed page IDs or titles, without following redirects. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pageIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "titles": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^|]+$"
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "pageIds"
+            ]
+          },
+          {
+            "required": [
+              "titles"
+            ]
+          }
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-page-facts"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest native Seitendaten und vorhandene Verknüpfungen."
+    },
+    {
+      "name": "search-page",
+      "description": "Search wiki text or page titles. Uses the wiki site’s default search namespaces unless namespaces are supplied. Use mode text to find indexed field and option labels. Set includeSnippet for short text excerpts. Pass nextCursor unchanged as continueFrom with the same search settings for further hits. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "namespaces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "includeSnippet": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "text",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "search-page"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Sucht Seiten über die native MediaWiki-Suche."
+    },
+    {
+      "name": "get-category-members",
+      "description": "List direct native category members, optionally by group or namespace. Follow nextCursor unchanged until null. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "namespaces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "all",
+              "subcategories",
+              "pages",
+              "files"
+            ]
+          }
+        },
+        "required": [
+          "category"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-category-members"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Listet die tatsächlichen Mitglieder einer Kategorie auf."
+    },
+    {
+      "name": "get-page-history",
+      "description": "List recent revisions of a page with users, timestamps and edit summaries. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-page-history"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest die zugängliche Versionsgeschichte einer Seite."
+    },
+    {
+      "name": "get-revision",
+      "description": "Read the wikitext and metadata of a specific past wiki revision. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "revisionId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "revisionId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-revision"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest eine zugängliche Seitenrevision anhand ihrer Revisionsnummer."
+    },
+    {
+      "name": "compare-pages",
+      "description": "Compare two exact wiki revisions and return MediaWiki’s line-by-line diff HTML. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "fromRevisionId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "toRevisionId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "fromRevisionId",
+          "toRevisionId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "compare-pages"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Vergleicht zugängliche Seiten oder Revisionen."
+    },
+    {
+      "name": "check-redirects",
+      "description": "Check the destination of a wiki redirect and list redirect pages pointing directly to the given title. Pass nextCursor unchanged as continueFrom for more incoming redirects. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^|]+$"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "namespaces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "check-redirects"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Prüft Weiterleitungen und deren Ziele."
+    },
+    {
+      "name": "list-maintenance-pages",
+      "description": "Read a MediaWiki query-page report by its canonical name. Available names are obtained from the installed wiki and its query-page API configuration when the catalog is loaded. Native permissions, caching, disabled reports and size limits apply. Follow nextCursor even when a batch has no matches.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "report"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "list-maintenance-pages"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest registrierte, über die native API zugängliche MediaWiki-Wartungslisten."
+    },
+    {
+      "name": "list-page-usage",
+      "description": "List pages with recorded transclusions, incoming links or file uses for the specified title. Pass the full page title. The lookup uses this title without following redirect targets. Check current wikitext if a literal reference must be verified. Follow nextCursor to the end. UserAI 0.5 returns native wiki data; no legacy response compatibility. Up to 500 compact entries per call.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^|]+$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "transclusions",
+              "links",
+              "files"
+            ]
+          },
+          "namespaces": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "continueFrom": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "title",
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "list-page-usage"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Listet die Verwendungen einer Seite auf, z. B. Vorlageneinbindungen und Rückverweise."
+    },
+    {
+      "name": "get-file",
+      "description": "Read wiki file metadata, the description page link and the direct file URL. Supply the filename without a namespace prefix. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "filename"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-file"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Liest Dateiinformationen und gegebenenfalls den zugänglichen Dateiinhalt."
+    },
+    {
+      "name": "class-read-assignments",
+      "description": "Read direct indexed Class assignments of a page (not native categories or SWS #sws-set classifications). Follow nextOffset until null; missing targets have pageId 0. No traversal, wikitext parsing or SWS queries. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          }
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "requiresExtension": "Class",
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "class-read-assignments"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "Class",
+      "descriptionDe": "Liest die Zuordnungen einer Wikiseite zu Einordnungen."
+    },
+    {
+      "name": "class-read-hierarchy",
+      "description": "Read the indexed upward Class or native category hierarchy as a graph. Nodes list parent keys and optional SWS supplements; cycles and shared parents can occur. graphComplete and complete indicate graph and displayed-path limits; supplementFailed distinguishes unavailable supplements from an empty field. Optionally return the exact server-rendered tree HTML for display testing. Hidden categories follow the authenticated wiki user settings. Returns native structured data. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          }
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "class",
+              "category"
+            ]
+          },
+          "includeHtml": {
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "requiresExtension": "Class",
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "class-read-hierarchy"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "Class",
+      "descriptionDe": "Liest Ober- und Untereinordnungen einer Einordnung."
+    },
+    {
+      "name": "class-read-members",
+      "description": "Read one Class branch (or native category if supported): subassignments, pages and files, each grouped and paginated independently with optional SWS supplements and direct readable member counts. Use a specific group and its next/previous cursor for additional pages. No recursive traversal. Use includeHtml to read the exact rendered branch. Returns native structured data. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          }
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "class",
+              "category"
+            ]
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "all",
+              "subassignments",
+              "pages",
+              "files"
+            ]
+          },
+          "cursor": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "includeHtml": {
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "requiresExtension": "Class",
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "class-read-members"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "Class",
+      "descriptionDe": "Liest Mitglieder einer Einordnung."
+    },
+    {
+      "name": "sws-get-data-view",
+      "description": "Read the native SWS data view of a page with own, external and effective values, optionally for a selected entity and language. Requires SWS and WikiBaseBridge. May resolve live sources; for stored-only evidence use sws-get-processing-status or wbb-get-wikidata-status. Not a replacement-write payload.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          }
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^|]+$"
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1
+          },
+          "language": {
+            "type": "string",
+            "pattern": "^[a-z]{2,12}(?:-[a-z0-9]{1,12})*$"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true
+      },
+      "requiresExtension": "WikiBaseBridge",
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "sws-get-data-view"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "SWS",
+      "descriptionDe": "Liest die SWS-Datenansicht mit eigenen, externen und effektiven Feldwerten, optional für eine Entität und Sprache. Benötigt SWS und WikiBaseBridge; kann Quellen abrufen.",
+      "requiresSws": true,
+      "requiresApiModule": "swsbasedataview"
+    },
+    {
+      "name": "wbb-get-wikidata-status",
+      "description": "Inspect WikiBaseBridge's stored Wikidata status (SWS is not required) without a network request, parse, refresh, queue or write. With no arguments, read the recorded source state and refresh policy (not a live connection test). Select a readable local page by title or pageId, or a Wikidata Q/P/L ID, form or sense by id. Returns association, canonical lookup trace, confirmation and last-attempt metadata, native error codes and recorded parser evidence. Optionally request one property's raw statements including ranks and qualifiers, or the full stored entity within the Bridge's response limit. Missing parser evidence is not proof of no use or no error; it reflects published secondary data and can lag. Distinguishes confirmed absence, not requested, pending, failed and retained data. Existing get-page and get-page-script-errors complement this diagnosis. Property statements are paginated in stored order (default 50, maximum 100, at most 200,000 encoded bytes per statement array). Use nextOffset and snapshot to continue; a changed snapshot requires restarting. A single oversized statement is explicitly reported, never silently skipped.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^|]+$",
+            "description": "Readable local page title."
+          },
+          "pageId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Readable local page ID instead of title."
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^(?:[QP][1-9][0-9]{0,15}|L[1-9][0-9]{0,15}(?:-[FS][1-9][0-9]{0,15})?)$",
+            "description": "Public Wikidata ID instead of local page selector."
+          },
+          "property": {
+            "type": "string",
+            "pattern": "^P[1-9][0-9]{0,15}$",
+            "description": "Return the statements of this P-ID from the selected stored object."
+          },
+          "includeEntity": {
+            "type": "boolean",
+            "description": "Return the full stored object when within the Bridge response limit; mutually exclusive with property when true."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647,
+            "description": "Zero-based statement offset; requires property."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Maximum complete statements, default 50; fewer may fit the byte limit. Requires property."
+          },
+          "snapshot": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "description": "Previous property snapshot to ensure the same ordered statements when continuing; requires property."
+          }
+        },
+        "oneOf": [
+          {
+            "required": [
+              "title"
+            ]
+          },
+          {
+            "required": [
+              "pageId"
+            ]
+          },
+          {
+            "required": [
+              "id"
+            ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "title"
+                  ]
+                },
+                {
+                  "required": [
+                    "pageId"
+                  ]
+                },
+                {
+                  "required": [
+                    "id"
+                  ]
+                },
+                {
+                  "required": [
+                    "property"
+                  ]
+                },
+                {
+                  "required": [
+                    "includeEntity"
+                  ],
+                  "properties": {
+                    "includeEntity": {
+                      "enum": [
+                        true
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "not": {
+          "required": [
+            "property",
+            "includeEntity"
+          ],
+          "properties": {
+            "includeEntity": {
+              "enum": [
+                true
+              ]
+            }
+          }
+        },
+        "dependencies": {
+          "offset": [
+            "property"
+          ],
+          "limit": [
+            "property"
+          ],
+          "snapshot": [
+            "property"
+          ]
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "requiresExtension": "WikiBaseBridge",
+      "requiresApiModule": "wbbwikidatastatus",
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "wbb-get-wikidata-status"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "WBB",
+      "descriptionDe": "Liest den gespeicherten Zustand der Wikidata-Verbindung, Seitenzuordnung und Abrufe einschließlich Parserbelegen, Fehlerkennungen und optionalen Rohdaten. Kein neuer Abruf, keine Neuberechnung und keine Änderung. Aussagen einer Eigenschaft können paketweise mit Offset, Begrenzung und Bestandskennung gelesen werden."
+    },
+    {
+      "name": "get-order-log",
+      "description": "Read the central order logbook, including original requester and assignee, review decisions, recorded failures, action actors, archival state and pagination. All uai-editor members can see all orders.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": [
+              "current",
+              "archived",
+              "all"
+            ]
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483597
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "requiresSws": false,
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-order-log"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "Liest das zentrale Auftragslogbuch einschließlich Beteiligter, Prüfungen, Fehlermeldungen, Vorgänge und Ablagestatus."
+    },
+    {
+      "name": "order-create",
+      "description": "Submit a complete draft for supervisor approval. An open order is returned rather than creating a second. Read-only research needs no order. Show an approval link once; while the review is pending, remain in the active turn and poll the same order-status after intervals of at least 20 seconds. An open review is not a reason to require another chat prompt. Continue immediately when approved; honor rejection, expiry or stop.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "draft"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "requiresSws": false,
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "order-tool",
+          "defaults": {
+            "toolname": "order-create"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "Legt einen Auftragsentwurf mit wikiweit fortlaufender Nummer zur Freigabe vor."
+    },
+    {
+      "name": "order-status",
+      "description": "Read the current server-owned order or any order by its global ID, including its draft and latest review phase, decision, supervisor feedback and any independent saved reportNote. In state research, an approved draft note is binding for research; no new draft approval is needed when following it. If the note is ambiguous or a deviation is necessary, canRevise indicates whether order-revise is permitted. A ready order has received concrete write approval. A report awaits supervisor confirmation; the completion note does not change the recorded outcomes or authorize further writes. Show an approval link once; while the review is pending, remain in the active turn and poll the same order-status after intervals of at least 20 seconds. An open review is not a reason to require another chat prompt. Continue immediately when approved; honor rejection, expiry or stop.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false
+      },
+      "requiresSws": false,
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "order-tool",
+          "defaults": {
+            "toolname": "order-status"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "Liest den Stand eines eigenen oder anderen Auftrags anhand seiner Nummer."
+    },
+    {
+      "name": "order-revise",
+      "description": "Submit a complete revised draft under the same ID when the supervisor stopped it with feedback or an approved draft note needs clarification or deviation, only before any write was attempted. Requires fresh draft and later fresh writing approval; prior review history is retained, old plan and research checkpoint are cleared. Do not use for revoked, expired, partially executed or uncertain orders. Show an approval link once; while the review is pending, remain in the active turn and poll the same order-status after intervals of at least 20 seconds. An open review is not a reason to require another chat prompt. Continue immediately when approved; honor rejection, expiry or stop.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "draft": {
+            "type": "string",
+            "minLength": 1
+          },
+          "orderId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "orderId",
+          "draft"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "requiresSws": false,
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "order-tool",
+          "defaults": {
+            "toolname": "order-revise"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "Legt einen überarbeiteten Entwurf unter derselben Nummer zur erneuten Prüfung vor."
+    },
+    {
+      "name": "order-checkpoint",
+      "description": "Get or replace the persistent research checkpoint, up to 256 KiB. Data may be changed only during approved research. Do not store credentials.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "orderId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "requiresSws": false,
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "order-tool",
+          "defaults": {
+            "toolname": "order-checkpoint"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "Liest oder speichert den Arbeitsstand eines Auftrags; Schreiben nur durch den Ausführenden."
+    },
+    {
+      "name": "order-submit",
+      "description": "Submit the exact create/update changes (wikitext by default; explicit contentModel for JavaScript, CSS, sanitized CSS, JSON, Lua or SWS schema pages) for one common writing approval. Include complete source and baseRevisionId for every update. No more than 500 explicit distinct pages. Show an approval link once; while the review is pending, remain in the active turn and poll the same order-status after intervals of at least 20 seconds. An open review is not a reason to require another chat prompt. Continue immediately when approved; honor rejection, expiry or stop.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "changes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "create",
+                    "update"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 500000
+                },
+                "summary": {
+                  "type": "string",
+                  "maxLength": 255
+                },
+                "baseRevisionId": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "contentModel": {
+                  "type": "string",
+                  "enum": [
+                    "wikitext",
+                    "javascript",
+                    "css",
+                    "sanitized-css",
+                    "json",
+                    "Scribunto",
+                    "SWSSchema"
+                  ],
+                  "description": "Default wikitext. Otherwise use the exact current page model from get-pages or the native model of a new title. Scribunto requires Scribunto; sanitized-css requires TemplateStyles. SWSSchema requires SWS and complete schema JSON; creation reserves the exact approved S ID after approval. No model conversion; native permissions and validation apply."
+                }
+              },
+              "required": [
+                "action",
+                "title",
+                "source",
+                "summary"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "orderId",
+          "changes"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "requiresSws": false,
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "order-tool",
+          "defaults": {
+            "toolname": "order-submit"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "Legt den unveränderlichen Plan konkreter Seitenänderungen mit Inhaltsmodellen und Basisrevisionen zur Schreibfreigabe vor."
+    },
+    {
+      "name": "order-run",
+      "description": "Execute exactly the next approved change as the current authenticated account and read it back. Repeat only while state is ready. Stop if state is executing, stop-requested, halted or stopped. Report is generated after the last operation.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "orderId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "requiresSws": false,
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "order-tool",
+          "defaults": {
+            "toolname": "order-run"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "Führt die nächste freigegebene Änderung aus und prüft das Ergebnis durch Rücklesen."
+    },
+    {
+      "name": "order-run-package",
+      "description": "Process up to 100 next approved changes sequentially, with per-page immutable revision guard, claim, write, readback and committed progress. A server-side time budget may end the package early. Required expectedNext equals the latest server next index; a stale index cannot start writes. Use only in ready state. Repeat with returned next while ready. If call fails or is interrupted, first read order-status; never replay an executing, halted, stopped or stop-requested operation. No new writing approval for subsequent packages. Returns processedInPackage, confirmedTotal and only the results of this package; order-status retains the complete results, including native MediaWiki error codes and messages for unconfirmed operations. If a ready response processed zero operations, read order-status before proceeding.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expectedNext": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 500
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Maximum operations in this package; default 100. The time budget may return fewer."
+          }
+        },
+        "required": [
+          "orderId",
+          "expectedNext"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true
+      },
+      "requiresSws": false,
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "order-tool",
+          "defaults": {
+            "toolname": "order-run-package"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "Führt bis zu 100 freigegebene Änderungen nacheinander mit Revisionsprüfung und dauerhaft protokolliertem Ergebnis aus."
+    },
+    {
+      "name": "order-stop",
+      "description": "Stop the order and revoke further writes. An executing or uncertain write becomes stop-requested; it is never repeated. Any result that arrives is recorded without starting another operation. Any uai-editor member can also stop the order in the Wiki logbook.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "orderId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "requiresSws": false,
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "order-tool",
+          "defaults": {
+            "toolname": "order-stop"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "Stoppt einen Auftrag; ein bereits begonnener Vorgang kann sein Ergebnis noch zurückmelden."
+    },
+    {
+      "name": "order-resume",
+      "description": "Resume a stopped order at its verified next step. A new review is required. The authenticated editor becomes the current executor; original requester and assignee stay recorded. Never retries uncertain writes. Show the new review link and wait for approval before any further write.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "orderId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "requiresSws": false,
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "order-tool",
+          "defaults": {
+            "toolname": "order-resume"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "Nimmt einen gestoppten Auftrag ab dem bestätigten Arbeitsstand wieder auf; erfordert eine neue Freigabe und wiederholt keine unbestätigten Vorgänge."
+    },
+    {
+      "name": "pprobe-get-page-tests",
+      "description": "Read ParserProbe observations from a fresh native parse of an authorized saved local page revision, including source, rendered plain text, optional expected text, status and scoped category changes. Distinct unordered observations: identical probes may merge; rendered is not passed without an explicit expected value. Existing categories cannot establish that an individual probe triggered them. No arbitrary wikitext or page writes. Results bounded, complete=false on truncation. Requires ParserProbe 0.1.0-alpha.2 or newer.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "requiresExtension": "ParserProbe",
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "pprobe-get-page-tests"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "ParserProbe",
+      "descriptionDe": "Liest ParserProbe-Beobachtungen einer gespeicherten, lesbaren Seite: Eingabe, Ausgabe, optionaler Sollwert, Ergebnis und Kategorienänderungen. Keine freie Wikitext-Ausführung oder Seitenänderung. Identische Beobachtungen können zusammenfallen."
     }
   ]
 }

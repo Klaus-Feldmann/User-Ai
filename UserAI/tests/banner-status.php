@@ -96,6 +96,8 @@ namespace {
 			}
 			return null;
 		}
+		public bool $confirmedReport = false;
+		public function hasConfirmedReport( $owner, $actor, $task ) { return $this->confirmedReport; }
 		public function pending( $owner, $actor, $task = null ) {
 			foreach ( $this->reviews as $review ) {
 				if ( $task === null || $review->uaior_task === $task ) {
@@ -164,6 +166,9 @@ namespace {
 		'uaip_updated' => time(), 'uaip_read_notice' => null, 'uaip_write_notice' => null,
 	];
 	checkBanner( renderBanner(), [ 'Auftrag 54 · Abgeschlossen' ], [ 'Auftrag 53', 'draft-53' ] );
+	$fixture->confirmedReport = true;
+	checkBanner( renderBanner(), [], [ 'Auftrag 54 · Abgeschlossen' ] );
+	$fixture->confirmedReport = false;
 	$fixture->progress->uaip_task = $task;
 	$fixture->progress->uaip_status = 'draft';
 	$fixture->progress->uaip_report_token = 'draft-53';

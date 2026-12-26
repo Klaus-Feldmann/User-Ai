@@ -1,6 +1,6 @@
 # Selecting sources for a question
 
-Choose methods to suit the task. Full-text search, category descriptions/members, structured SWS data and selected page documentation can be combined from the start. There is no mandatory source order and no requirement to inspect all schema fields before a simple full-text or category search. External research remains available when appropriate. Explicit user requests take priority.
+Choose methods to suit the task. Full-text search, category descriptions/members, structured SWS data and selected page documentation can be combined from the start. There is no mandatory source order and no requirement to inspect all schema fields before a simple full-text or category search. Public external research using available client tools is permitted only when the current UAI context allows it (externalResearchAllowed and accessPolicy). Respect narrower user instructions; cite and distinguish external sources.
 
 Full-text search is a reasonable first candidate source when it indexes useful descriptions or documentation. Search the relevant namespaces explicitly where needed; the search tool's default content namespaces do not necessarily include templates, categories or users. Account for wording variants and the search provider's actual case/token behavior. A page title can be an identifier without describing its purpose.
 
@@ -8,7 +8,7 @@ For field-specific filters, discover the relevant schema and inspect the needed 
 
 Use class, short description and application/use-case text as complementary selection evidence, without over-restricting to one class or one literal substring. Read the documentation for selected candidates when usage details are needed. Categories provide additional candidates and conceptual context, and are not relegated to a last-resort path.
 
-sws-query-entities uses a bounded scan of schema members by default. Its filters are AND-combined. equals compares primitive parts (select option IDs); contains is case-insensitive for textual parts. Follow nextCursor even when a page contains no matches. A complete negative requires inspecting every relevant page and establishing sufficient coverage. Derived/external data-view values are not included.
+sws-query-entities uses a bounded scan of schema members by default. Its filters are AND-combined. equals compares primitive parts (select option IDs); contains is case-insensitive for textual parts. Follow nextCursor even when a page contains no matches. A complete negative requires inspecting every relevant page and establishing sufficient coverage. Filters include values written by #sws-set. Nonempty editor values win on the same field. Results report the two sources as statements and wikitextStatements. Live external data-view values are not included.
 
 Use the field key or an unambiguous localized label from the schema for filters and returned fields. Returned statements use stable field keys. An ambiguous label returns the possible keys.
 
@@ -27,3 +27,18 @@ Discover local namespace names and IDs with get-namespace-info. Use list-pages f
 Choose categories to read direct category memberships, including hidden categories. Choose swsEntityPresence where offered to check all published SWS entities on each page. An empty list or false indicates verified absence. A null fact is unverified.
 
 Use where with present or absent to combine conditions. For a count, select result=count and add the counts across batches. Keep unverified cases out of the confirmed match count. Reuse these operations for new questions and choose the page source and facts from the user's wording.
+
+
+For a single local page title, get-page returns status ok with native page data,
+missing when the authorized title has no current local page, or not-readable
+without confirming existence. Treat missing as an ordinary result, not a
+technical failure or proof of a historical deletion. Stop on technical tool
+errors. list-maintenance-pages accepts the query-page reports supplied in the
+runtime tool schema by the installed wiki; respect cached or disabled results.
+
+Use get-page-script-errors when Scribunto is installed and a saved page is
+listed in the Lua error category. The tool reads native runtime messages and
+Lua traces for the returned revision from parser output; it does not execute
+caller-supplied Lua, return editor lint warnings or edit the page. A result
+with errorCount=0 does not establish that historical category links were
+correct, and complete=false means some diagnostic details are unavailable.
