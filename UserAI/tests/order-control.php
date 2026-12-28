@@ -1,6 +1,7 @@
 <?php
 declare( strict_types = 1 );
 require_once __DIR__ . '/../src/OrderControl.php';
+require_once __DIR__ . '/../src/OrderOutcome.php';
 use AEWI\UserAI\OrderControl;
 function verify( bool $condition, string $label ): void {
 	if ( !$condition ) { throw new RuntimeException( $label ); }
@@ -40,3 +41,35 @@ verify( !OrderControl::canRevise( $unwritten, $feedback ), 'uncertain write cann
 $unwritten->uaio_state = 'stopped';
 $feedback->uaior_decision = 'approved';
 verify( !OrderControl::canRevise( $unwritten, $feedback ), 'revoked approved note cannot reopen' );
+
+$pending = [
+	'status' => 'unconfirmed', 'action' => 'refresh-page-links', 'maintenanceStatus' => 'requested-unconfirmed',
+	'nativeLinkUpdateObserved' => false, 'pageId' => 12, 'revisionId' => 34, 'baseRevisionId' => 34,
+	'linksUpdatedBefore' => '20261226100000', 'linksUpdatedAfter' => '20261226100000',
+	'reason' => 'Native request acknowledged but matching LinksUpdateComplete was not observed; work may be queued. Inspect before retrying.'
+];
+$halted = (object)[ 'uaio_state' => 'halted', 'uaio_next' => 1, 'uaio_results' => json_encode( [$pending] ) ];
+verify( OrderControl::canResume( $halted ), 'legacy acknowledged refresh can resume without replay' );
+$halted->uaio_state = 'executing';
+verify( !OrderControl::canResume( $halted ), 'uncertain claim cannot resume' );
+$halted->uaio_state = 'halted';
+$halted->uaio_results = json_encode( [array_replace( $pending, ['stage'=>'refresh-completion'] )] );
+verify( !OrderControl::canResume( $halted ), 'legacy uncertain completion exception cannot resume' );
+$halted->uaio_results = '[]';
+verify( !OrderControl::canResume( $halted ), 'missing durable result cannot resume' );
+use AEWI\UserAI\OrderOutcome;
+$state = ['pageId'=>12,'revisionId'=>34,'linksUpdated'=>'20261226100100'];
+verify( OrderOutcome::observeLater( $pending, $state )['status'] === 'observed-later', 'same identity and later primary timestamp' );
+verify( OrderOutcome::observeLater( $pending, array_replace( $state, ['revisionId'=>35] ) ) === $pending, 'revised page not conflated' );
+verify( OrderOutcome::observeLater( $pending, array_replace( $state, ['pageId'=>13] ) ) === $pending, 'replacement page not conflated' );
+verify( OrderOutcome::observeLater( $pending, array_replace( $state, ['linksUpdated'=>$pending['linksUpdatedBefore']] ) ) === $pending, 'equal timestamp is not proof' );
+verify( OrderOutcome::localApiFailure( [['type'=>'error','code'=>'sitejsprotected']] ), 'page-specific rights refusal can be skipped' );
+foreach ( ['ratelimited','readonly','assertuserfailed','badtoken','internal_api_error'] as $code ) {
+	verify( !OrderOutcome::localApiFailure( [['type'=>'error','code'=>$code]] ), 'global failure stops: ' . $code );
+}
+
+verify( OrderOutcome::localApiFailure( [['type'=>'error','code'=>'protectednamespace-interface'],
+	['type'=>'error','code'=>'sitejsprotected'],['type'=>'error','code'=>'permissiondenied']] ), 'native layered page denial is isolated' );
+verify( !OrderOutcome::localApiFailure( [['type'=>'error','code'=>'sitejsprotected'],['type'=>'error','code'=>'ratelimited']] ), 'global error overrides local error' );
+verify( !OrderOutcome::localApiFailure( [['type'=>'error','code'=>'permissiondenied']] ), 'ambiguous account denial not assumed local' );
+verify( OrderOutcome::localApiFailure( [['type'=>'error','code'=>'templatestyles-error-unrecognized-property']] ), 'native CSS validation error isolated' );

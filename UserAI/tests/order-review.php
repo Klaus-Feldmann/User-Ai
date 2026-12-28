@@ -81,7 +81,7 @@ namespace {
 		public $row;
 		public function __construct() {
 			$this->row = (object)[ 'uaior_id' => 'review-id', 'uaior_owner' => 1, 'uaior_actor' => 7,
-				'uaior_task' => 'Sophos · Auftrag 9', 'uaior_status' => 'pending', 'uaior_feedback' => '', 'uaior_phase' => 'fields',
+				'uaior_task' => 'Sophos · Auftrag 9', 'uaior_status' => 'pending', 'uaior_feedback' => '', 'uaior_note' => '', 'uaior_phase' => 'fields',
 				'uaior_text' => str_repeat( "Langer Auftrag\n", 250 ) . '<script>Text</script>' ];
 		}
 		public function __call( $name, $args ) {}
@@ -222,8 +222,9 @@ namespace {
 	$fixture->html = '';
 	$page->execute( 'review-id' );
 	check( str_contains( $fixture->html, 'Auftrag 60' ) && str_contains( $fixture->html, 'Tutorials/Doku · Grund' ) &&
-		!str_contains( $fixture->html, '<form>' ) && str_contains( $fixture->html, 'Nicht erfolgreich &lt;script&gt;' ) &&
-		end( $fixture->messages ) === 'userai-order-report-confirmed', 'Confirmed report cannot be read without a form.' );
+		!str_contains( $fixture->html, 'userai-order-review-confirm' ) && str_contains( $fixture->html, 'userai-report-note-label' ) &&
+		str_contains( $fixture->html, 'Nicht erfolgreich &lt;script&gt;' ) &&
+		end( $fixture->messages ) === 'userai-order-report-confirmed', 'Confirmed report is readable with note form but without a further report confirmation.' );
 	$fixture->html = '';
 	$fixture->viewer = 7;
 	$page->execute( 'review-id' );

@@ -117,12 +117,29 @@ $human = $native->api( [ 'action' => 'edit', 'title' => $titles[1], 'text' => 'H
 pkgcheck( $human->edit->result === 'Success', 'independent post-approval edit' );
 $lb->commitPrimaryChanges( __METHOD__ );
 $p = $e->invoke( 'order-run-package', (object)[ 'orderId' => $id, 'expectedNext' => 0, 'limit' => 100 ] );
-pkgcheck( $p['state'] === 'halted' && $p['next'] === 1 && $p['confirmedTotal'] === 0 &&
-	$p['results'][0]['status'] === 'unconfirmed', 'stale revision halts package' );
-$p = $e->invoke( 'order-run-package', (object)[ 'orderId' => $id, 'expectedNext' => 1, 'limit' => 100 ] );
-pkgcheck( $p['state'] === 'halted' && $p['processedInPackage'] === 0, 'halted package cannot resume blindly' );
+pkgcheck( $p['state'] === 'report' && $p['next'] === 2 && $p['confirmedTotal'] === 1 &&
+	$p['results'][0]['status'] === 'skipped' && $p['results'][0]['continueAllowed'] === true,
+	'stale revision skipped; next independent edit confirmed' );
+$retry = $e->invoke( 'order-run-package', (object)[ 'orderId' => $id, 'expectedNext' => 0, 'limit' => 100 ] );
+pkgcheck( $retry['processedInPackage'] === 0, 'consumed failed record cannot be replayed' );
 $read3 = $native->invoke( 'get-pages', (object)[ 'pageIds' => $ids ] );
-pkgcheck( $read3['items'][1]['source'] === 'Human edit' && $read3['items'][2]['source'] === 'Source ' . $titles[2] . "\nSecond line",
-	'concurrent edit and subsequent page remain untouched' );
-( new OrderControl( $db ) )->stop( $owner, $actor, $id );
+pkgcheck( $read3['items'][1]['source'] === 'Human edit' && $read3['items'][2]['source'] === 'Must not write',
+	'concurrent edit untouched and next approved page written' );
+pkgApprove( $store, $p );
+$e->invoke( 'order-status', (object)[ 'orderId' => $id ] );
+$lb->commitPrimaryChanges( __METHOD__ );
+
+// A successful native edit with PST-changed content is not falsely confirmed.
+$r = $e->invoke( 'order-create', (object)[ 'draft' => 'Readback discrepancy fixture' ] );
+$id = $r['orderId']; pkgApprove( $store, $r );
+$r = $e->invoke( 'order-submit', (object)[ 'orderId' => $id, 'changes' => [
+	(object)[ 'action' => 'create', 'title' => $prefix . 'pst', 'source' => '~~~~', 'summary' => 'PST fixture' ],
+	(object)[ 'action' => 'create', 'title' => $prefix . 'after-pst', 'source' => 'Independent', 'summary' => 'Fixture' ],
+] ] );
+pkgApprove( $store, $r ); $lb->commitPrimaryChanges( __METHOD__ );
+$p = $e->invoke( 'order-run-package', (object)[ 'orderId' => $id, 'expectedNext' => 0, 'limit' => 100 ] );
+pkgcheck( $p['state'] === 'report' && $p['confirmedTotal'] === 1 && $p['exceptionTotal'] === 1 &&
+	$p['results'][0]['status'] === 'unconfirmed' && $p['results'][0]['stage'] === 'readback' &&
+	$p['results'][1]['status'] === 'confirmed', 'native successful but mismatched readback recorded and next page processed' );
+pkgApprove( $store, $p ); $e->invoke( 'order-status', (object)[ 'orderId' => $id ] );
 $lb->commitPrimaryChanges( __METHOD__ );

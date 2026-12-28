@@ -170,8 +170,8 @@ $other=(object)['action'=>'create','title'=>'UAI unattempted '.$actor,'source'=>
 $r=$e->invoke('order-create',(object)['draft'=>'Halted package fixture']);$id=$r['orderId'];pkgApprove($store,$r);$lb->commitPrimaryChanges(__METHOD__);
 $r=$e->invoke('order-submit',(object)['orderId'=>$id,'changes'=>[$js,$other]]);pkgApprove($store,$r);$lb->commitPrimaryChanges(__METHOD__);
 $r=$e->invoke('order-run-package',(object)['orderId'=>$id,'expectedNext'=>0]);$failure=$r['results'][0];
-pkgcheck($r['state']==='halted' && $r['processedInPackage']===1 && !\MediaWiki\Title\Title::newFromText($other->title)->exists(),'native denial halts before remaining edit');
+pkgcheck($r['state']==='report' && $r['processedInPackage']===2 && \MediaWiki\Title\Title::newFromText($other->title)->exists(),'native page-specific denial does not halt remaining edit');
 $log=(new \AEWI\UserAI\OrderLogReader($db))->page( 0,50,'all');
 $entry=array_values(array_filter($log['orders'],fn($entry)=>$entry['engineOrderId']===$id))[0];
-pkgcheck($entry['failures']===[ $failure ] && $entry['state']==='halted','native diagnostics in logbook without final report');
+pkgcheck($entry['failures']===[ $failure ] && $entry['state']==='report','native diagnostics in logbook and final report');
 $e->invoke('order-stop',(object)['orderId'=>$id]);

@@ -2655,7 +2655,7 @@
     },
     {
       "name": "get-order-log",
-      "description": "Read the central order logbook, including original requester and assignee, review decisions, recorded failures, action actors, archival state and pagination. All uai-editor members can see all orders.",
+      "description": "Read the central order logbook, including original requester and assignee, review decisions, recorded failures, action actors, archival state, canArchive/canRestore and pagination. All uai-editor members can see all orders.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2740,13 +2740,23 @@
     },
     {
       "name": "order-status",
-      "description": "Read the current server-owned order or any order by its global ID, including its draft and latest review phase, decision, supervisor feedback and any independent saved reportNote. In state research, an approved draft note is binding for research; no new draft approval is needed when following it. If the note is ambiguous or a deviation is necessary, canRevise indicates whether order-revise is permitted. A ready order has received concrete write approval. A report awaits supervisor confirmation; the completion note does not change the recorded outcomes or authorize further writes. Show an approval link once; while the review is pending, remain in the active turn and poll the same order-status after intervals of at least 20 seconds. An open review is not a reason to require another chat prompt. Continue immediately when approved; honor rejection, expiry or stop.",
+      "description": "Read the current server-owned order or any order by its global ID, including its draft and latest review phase, decision, supervisor feedback and any independent saved reportNote. In state research, an approved draft note is binding for research; no new draft approval is needed when following it. If the note is ambiguous or a deviation is necessary, canRevise indicates whether order-revise is permitted. A ready order has received concrete write approval. A report awaits supervisor confirmation; the completion note does not change the recorded outcomes or authorize further writes. Show an approval link once; while the review is pending, remain in the active turn and poll the same order-status after intervals of at least 20 seconds. An open review is not a reason to require another chat prompt. Continue immediately when approved; honor rejection, expiry or stop. Large orders (>500 planned operations) return a summary and at most 100 results per call. Pass resultOffset and resultLimit for individual results; nextResultOffset is null at the end.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "orderId": {
             "type": "integer",
             "minimum": 1
+          },
+          "resultOffset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5000
+          },
+          "resultLimit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
           }
         },
         "required": [],
@@ -2855,7 +2865,7 @@
     },
     {
       "name": "order-submit",
-      "description": "Submit the exact create/update changes (wikitext by default; explicit contentModel for JavaScript, CSS, sanitized CSS, JSON, Lua or SWS schema pages) for one common writing approval. Include complete source and baseRevisionId for every update. No more than 500 explicit distinct pages. Show an approval link once; while the review is pending, remain in the active turn and poll the same order-status after intervals of at least 20 seconds. An open review is not a reason to require another chat prompt. Continue immediately when approved; honor rejection, expiry or stop.",
+      "description": "Submit exact create/update changes (including the current content model) or a separate plan of refresh-page-links maintenance operations for common writing approval. Create/update require source, update also exact baseRevisionId; refresh-page-links requires title, pageId and baseRevisionId, no source or contentModel. At most 500 distinct content changes or 5000 distinct maintenance operations (also subject to 2 MiB content / 4 MiB maintenance plan limits); do not mix refresh and content changes. Show an approval link once; while pending poll order-status at intervals of at least 20 seconds. Continue immediately when approved; honor rejection, expiry or stop.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2866,7 +2876,7 @@
           "changes": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 500,
+            "maxItems": 5000,
             "items": {
               "type": "object",
               "properties": {
@@ -2874,7 +2884,8 @@
                   "type": "string",
                   "enum": [
                     "create",
-                    "update"
+                    "update",
+                    "refresh-page-links"
                   ]
                 },
                 "title": {
@@ -2905,15 +2916,91 @@
                     "SWSSchema"
                   ],
                   "description": "Default wikitext. Otherwise use the exact current page model from get-pages or the native model of a new title. Scribunto requires Scribunto; sanitized-css requires TemplateStyles. SWSSchema requires SWS and complete schema JSON; creation reserves the exact approved S ID after approval. No model conversion; native permissions and validation apply."
+                },
+                "pageId": {
+                  "type": "integer",
+                  "minimum": 1
                 }
               },
               "required": [
                 "action",
                 "title",
-                "source",
                 "summary"
               ],
-              "additionalProperties": false
+              "additionalProperties": false,
+              "oneOf": [
+                {
+                  "properties": {
+                    "action": {
+                      "enum": [
+                        "create"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "source"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "pageId"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "baseRevisionId"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "enum": [
+                        "update"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "baseRevisionId"
+                  ],
+                  "not": {
+                    "required": [
+                      "pageId"
+                    ]
+                  }
+                },
+                {
+                  "properties": {
+                    "action": {
+                      "enum": [
+                        "refresh-page-links"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "pageId",
+                    "baseRevisionId"
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "source"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "contentModel"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
             }
           }
         },
@@ -2941,11 +3028,75 @@
       ],
       "access": "editor",
       "area": "orders",
-      "descriptionDe": "Legt den unveränderlichen Plan konkreter Seitenänderungen mit Inhaltsmodellen und Basisrevisionen zur Schreibfreigabe vor."
+      "descriptionDe": "Legt einen unveränderlichen Plan konkreter Seitenänderungen oder separat Linkaktualisierungen zur Schreibfreigabe vor."
+    },
+    {
+      "name": "order-submit-rpl",
+      "description": "After approval of the draft, submit the entire RPL scope as one separate maintenance order. RPL 0.4.0 selects current page, all same-namespace subpages, direct category members, or direct Class entries, with the current page last. Pass only title and scope, not member lists. Server fixes exact page/revision identities and presents the complete plan for writing approval. Up to 5000 pages including the current page; 4 MiB maintenance plan limit. Optional selectionLimit (1–5000, default 5000) sets a lower cap for this order. If the selection exceeds that cap the response remains in research, with partialSelectionAvailable=true; ask the supervisor whether to process selectionLimit related pages without the root. Only after explicit consent, resubmit with allowPartial=true and seek writing approval. No silent partial selection. Use order-run-package after approval. Root is not requested if any preceding member update was not confirmed. No content edits. Show approval link once; poll order-status at intervals of at least 20 seconds until approved or stopped.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "current",
+              "subpages",
+              "category",
+              "class"
+            ]
+          },
+          "allowPartial": {
+            "type": "boolean",
+            "description": "Use only after explicit supervisor consent to process up to selectionLimit related pages without the root when the complete selection exceeds that limit."
+          },
+          "selectionLimit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5000,
+            "description": "Optional order-specific cap, default 5000. If exceeded, request explicit consent for a partial selection of this size without the root."
+          }
+        },
+        "required": [
+          "orderId",
+          "title",
+          "scope"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "requiresSws": false,
+      "requiresExtension": "RefreshPageLinks",
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "order-tool",
+          "defaults": {
+            "toolname": "order-submit-rpl"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "RPL: Legt die aktuelle Seite, ihre Unterseiten oder direkte Kategorie-/Einordnungseinträge als Wartungsauftrag zur Freigabe vor. Bis zu 5000 Seiten; bei Überschreitung Entscheidung über Teilauftrag ohne Oberseite. Eine niedrigere auftragsbezogene Grenze ist konfigurierbar."
     },
     {
       "name": "order-run",
-      "description": "Execute exactly the next approved change as the current authenticated account and read it back. Repeat only while state is ready. Stop if state is executing, stop-requested, halted or stopped. Report is generated after the last operation.",
+      "description": "Execute exactly the next approved change as the current authenticated account and read it back. Repeat only while state is ready. Stop if state is executing, stop-requested, halted or stopped. Page-local failures are recorded and the next distinct page may proceed; systemic or unrecorded write failures halt. Report is generated after the last operation. For refresh-page-links plans use refresh-page-links (one operation) or order-run-package instead.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2981,7 +3132,7 @@
     },
     {
       "name": "order-run-package",
-      "description": "Process up to 100 next approved changes sequentially, with per-page immutable revision guard, claim, write, readback and committed progress. A server-side time budget may end the package early. Required expectedNext equals the latest server next index; a stale index cannot start writes. Use only in ready state. Repeat with returned next while ready. If call fails or is interrupted, first read order-status; never replay an executing, halted, stopped or stop-requested operation. No new writing approval for subsequent packages. Returns processedInPackage, confirmedTotal and only the results of this package; order-status retains the complete results, including native MediaWiki error codes and messages for unconfirmed operations. If a ready response processed zero operations, read order-status before proceeding.",
+      "description": "Process up to 100 next approved changes sequentially, with per-page immutable revision guard, claim, write, readback and committed progress. A server-side time budget may end the package early. Required expectedNext equals the latest server next index; a stale index cannot start writes. Use only in ready state. Repeat with returned next while ready. If call fails or is interrupted, first read order-status; never replay an executing, halted, stopped or stop-requested operation. No new writing approval for subsequent packages. Page-local errors and acknowledged but pending refreshes consume their own index and do not stop the package; never replay them. Systemic errors or an unresolved claim halt. Returns processedInPackage, confirmedTotal, observedLaterTotal, exceptionTotal and only the results of this package; order-status retains the complete results, including native MediaWiki error codes and messages for unconfirmed operations. If a ready response processed zero operations, read order-status before proceeding. Also processes approved refresh-page-links plans, without a content edit; matching native link completion is required for confirmed status; later primary timestamp evidence on the same revision is separately marked observed-later at report or resume, without attributing it to the request. Independent extension jobs are not certified.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2992,7 +3143,7 @@
           "expectedNext": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 500
+            "maximum": 5000
           },
           "limit": {
             "type": "integer",
@@ -3026,6 +3177,48 @@
       "access": "editor",
       "area": "orders",
       "descriptionDe": "Führt bis zu 100 freigegebene Änderungen nacheinander mit Revisionsprüfung und dauerhaft protokolliertem Ergebnis aus."
+    },
+    {
+      "name": "refresh-page-links",
+      "description": "Execute exactly one next approved refresh-page-links maintenance operation (not a content edit). First submit a separate maintenance plan with order-submit and wait for approval. Requires latest expectedNext. Same order safeguards as order-run-package; no recursion. Native acknowledgement is not completion. An acknowledged pending refresh is recorded and never replayed; later primary timestamp evidence is marked separately. Reports bounded category changes and matching native LinksUpdateComplete evidence, not independent downstream jobs. For multiple approved pages use order-run-package.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "expectedNext": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5000
+          }
+        },
+        "required": [
+          "orderId",
+          "expectedNext"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "requiresSws": false,
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "order-tool",
+          "defaults": {
+            "toolname": "refresh-page-links"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "Aktualisiert genau die nächste freigegebene Seite ohne Inhaltsbearbeitung, mit Nachweis der nativen Linkaktualisierung und Kategorieänderungen."
     },
     {
       "name": "order-stop",
@@ -3064,8 +3257,44 @@
       "descriptionDe": "Stoppt einen Auftrag; ein bereits begonnener Vorgang kann sein Ergebnis noch zurückmelden."
     },
     {
+      "name": "order-close",
+      "description": "Permanently end an already stopped order on explicit supervisor instruction. Preserves all existing reviews, outcomes and event history, revokes further execution and prevents resumption. Does not approve or fabricate a completion report. Does not close active, executing or stop-requested orders. Available to uai-editor members and in the logbook.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderId": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "orderId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false
+      },
+      "requiresSws": false,
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "order-tool",
+          "defaults": {
+            "toolname": "order-close"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "orders",
+      "descriptionDe": "Beendet einen angehaltenen Auftrag endgültig ohne bestätigten Abschlussbericht; keine Wiederaufnahme, bisherige Ergebnisse und Vorgänge bleiben erhalten."
+    },
+    {
       "name": "order-resume",
-      "description": "Resume a stopped order at its verified next step. A new review is required. The authenticated editor becomes the current executor; original requester and assignee stay recorded. Never retries uncertain writes. Show the new review link and wait for approval before any further write.",
+      "description": "Resume a stopped or safely halted order at its next unprocessed index, including recorded isolated failures and legacy acknowledged refreshes. A new review is required. The authenticated editor becomes the current executor; original requester and assignee stay recorded. Never retries consumed or uncertain writes; unrecorded claims and systemic failures remain blocked. Show the new review link and wait for approval before any further write.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3097,7 +3326,7 @@
       ],
       "access": "editor",
       "area": "orders",
-      "descriptionDe": "Nimmt einen gestoppten Auftrag ab dem bestätigten Arbeitsstand wieder auf; erfordert eine neue Freigabe und wiederholt keine unbestätigten Vorgänge."
+      "descriptionDe": "Nimmt einen gestoppten oder sicher fortsetzbaren angehaltenen Auftrag am nächsten unbearbeiteten Eintrag wieder auf; neue Freigabe, keine Wiederholung bereits protokollierter Vorgänge."
     },
     {
       "name": "pprobe-get-page-tests",

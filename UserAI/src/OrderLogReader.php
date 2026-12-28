@@ -21,6 +21,7 @@ final class OrderLogReader {
 		foreach ( $orders as $task => $rows ) {
 			$order = $control->rowForTask( $task );
 			$state = OrderControl::legacyState( $rows, $now );
+			$review = null;
 			if ( $order ) {
 				$review = $reviews->find( $order->uaio_review, true );
 				$state = OrderControl::effectiveState( $order, $review, $now );
@@ -31,21 +32,30 @@ final class OrderLogReader {
 			$resumeRow = $order ? clone $order : null;
 			if ( $resumeRow ) { $resumeRow->uaio_state = $state; }
 			$open = OrderControl::legacyHasOpenReviews( $rows );
-			$failures = $order ? array_values( array_filter( json_decode( $order->uaio_results, true, 512, JSON_THROW_ON_ERROR ),
-				static fn ( $result ) => $result['status'] !== 'confirmed' ) ) : [];
-			$restricted = $authority && !OrderAccess::readableItems( $authority, $failures );
+			$results = $order ? json_decode( $order->uaio_results, true, 512, JSON_THROW_ON_ERROR ) : [];
+			$plan = $order ? json_decode( $order->uaio_plan, true, 512, JSON_THROW_ON_ERROR ) : [];
+			$failures = array_values( array_filter( $results,
+				static fn ( $result ) => !in_array( $result['status'], [ 'confirmed', 'observed-later' ], true ) ) );
+			$laterObservations = array_values( array_filter( $results,
+				static fn ( $result ) => $result['status'] === 'observed-later' ) );
+			$restricted = $authority && !OrderAccess::readableItems( $authority, array_merge( $failures, $laterObservations ) );
 			if ( $restricted ) { foreach ( $rows as $reviewRow ) { $reviewRow->uaior_feedback = ''; } }
 			$entries[] = OrderParticipants::ids( $order, $rows[0] ) + [
 				'task' => $task, 'events' => OrderEvents::list( $this->db, $task ), 'state' => $state, 'engineOrderId' => $order ? (int)$order->uaio_id : null,
 				'archivedAt' => $archived[$task] ?? null,
+				'orderKind' => OrderLimits::kind( $plan ), 'planned' => count( $plan ), 'processed' => count( $results ),
 				'canCloseLegacy' => !$order && $open,
-				'canArchiveLegacy' => !$order && !$open && !isset( $archived[$task] ),
+				'canArchive' => !isset( $archived[$task] ) && OrderControl::canArchive( $order, $rows, $now, $review ),
+				'canRestore' => isset( $archived[$task] ),
+				'canArchiveLegacy' => !$order && !isset( $archived[$task] ) && OrderControl::canArchive( null, $rows, $now ),
 				'canResume' => $resumeRow && OrderControl::canResume( $resumeRow ),
+				'canClose' => $resumeRow && OrderControl::canClose( $resumeRow ),
 				'canStop' => (bool)$order && !OrderControl::terminal( $state ) &&
 					!in_array( $state, [ 'confirmed', 'stop-requested' ], true ),
 				'reviews' => $rows,
 				'detailsRestricted' => (bool)$restricted,
 				'failures' => !$restricted ? $failures : [],
+				'laterObservations' => !$restricted ? $laterObservations : [],
 			];
 		}
 		return [ 'orders' => $entries, 'scope' => $scope, 'nextOffset' => $more ? $offset + $limit : null ];

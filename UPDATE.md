@@ -1,8 +1,12 @@
-# Upgrade User AI to 0.6.0
+# Upgrade User AI to 0.6.6
 
 [Deutsch](UPDATE.de.md) · [First installation](README.md#first-installation)
 
 The previous public release (0.3.4-beta) uses a local order engine and legacy tool catalogue. UAI 0.6.0 instead maintains the catalogue and order data in the wiki. We recommend clean software replacement **without deleting existing database tables**.
+
+## From 0.6.0–0.6.5
+
+Stop active orders safely and preserve the database and configuration. Replace the UserAI directory with 0.6.6; run `php maintenance/run.php rebuildLocalisationCache --force`, restart persistent PHP/job processes and reconnect the restarted AI client. No new UAI database migration, configuration or MCP adapter update is required. For optional RPL maintenance install RPL separately, follow its own database upgrade instructions, grant the intended rights and retain the OAuth `editpage` grant. The 0.5.0 adapter is unchanged.
 
 ## Previous public 0.3.4-beta / older UAI installations
 
@@ -20,7 +24,7 @@ The previous public release (0.3.4-beta) uses a local order engine and legacy to
 5. On the local client machine make a fresh adapter installation into an unused directory, e.g.:
 
    ```sh
-   ./install.command --target "$HOME/Applications/UserAI-0.6.0" \
+   ./install.command --target "$HOME/Applications/UserAI-0.6.6" \
       --previous "$HOME/Applications/UserAI" --connector userai --replace-connector
    ```
 
@@ -31,7 +35,7 @@ If the migration fails after database changes, restore the coordinated pre-upgra
 
 ## From 0.6.0-alpha.14
 
-Replace the extension directory with 0.6.0 and reconnect. No database update or new configuration is needed from that exact version. The generic adapter 0.5.0-alpha.1 already supports its catalogue. To synchronize version labels, update the local adapter to 0.5.0:
+Replace the extension directory with 0.6.6, rebuild localization, restart persistent processes and reconnect. No database update or new configuration is needed from that exact version. The generic adapter 0.5.0-alpha.1 already supports its catalogue. To synchronize version labels, update the local adapter to 0.5.0:
 
 ```sh
 bash server/update.sh "/path/to/installed/server"

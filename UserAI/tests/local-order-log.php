@@ -73,3 +73,64 @@ $rows = ( new OrderLogReader( $db ) )->page( 0, 50, 'all' )['orders'];
 $entry = array_values( array_filter( $rows, static fn ( $x ) => $x['engineOrderId'] === $id ) )[0];
 centralCheck( $entry['assigneeId'] === $a && $entry['executorId'] === $b && count( $entry['reviews'] ) === 4, 'central log combines review history across accounts' );
 $reviews->decide( $reviews->find( basename( $r['approvalUrl'] ) ), 'approved', '' );
+
+// Archive and restore a confirmed engine order, including a change of executor.
+$task = 'Auftrag ' . $id;
+$lookup = static function ( $scope, $id ) use ( $db ) {
+    return current( array_filter( (new OrderLogReader( $db ))->page( 0, 50, $scope )['orders'],
+        static fn ( $r ) => $r['engineOrderId'] === $id ) );
+};
+$originalRow = $control->globalRow( $id );
+$confirmed = $lookup( 'current', $id );
+centralCheck( $confirmed && $confirmed['state'] === 'confirmed' && $confirmed['canArchive'], 'confirmed engine order can archive immediately' );
+$stoppedId = $second['orderId'];
+$stopped = $lookup( 'current', $stoppedId );
+centralCheck( $stopped && $stopped['state'] === 'stopped' && !$stopped['canArchive'], 'resumable order cannot archive' );
+centralCheck( !$control->archiveTask( 'Auftrag ' . $stoppedId, true, $b ), 'server rejects archive of stopped order' );
+centralCheck( $control->archiveTask( $task, true, $b ), 'archive confirmed order after takeover' );
+$archived = $lookup( 'archived', $id );
+centralCheck( !$lookup( 'current', $id ) && $archived && !$archived['canArchive'] && $archived['canRestore'] && $archived['state'] === 'confirmed', 'archived order disappears only from current view' );
+centralCheck( (array)$originalRow === (array)$control->globalRow( $id ), 'archive leaves engine row completely unchanged' );
+$row = $db->newSelectQueryBuilder()->select( '*' )->from( 'uai_order_archive' )->where( [ 'uaia_task' => $task ] )->caller( __FILE__ )->fetchRow();
+centralCheck( (int)$row->uaia_owner === $a+1 && (int)$row->uaia_actor === $a, 'archive identity retains original requester and assignee' );
+centralCheck( $control->archiveTask( $task, true, $b ), 'repeated archive idempotent' );
+$logPage = $svc->getSpecialPageFactory()->getPage( 'UserAIOrderLog' );
+$logPage->setContext( $ctx );
+$renderer = new ReflectionMethod( $logPage, 'showOrderState' );
+$ctx->getOutput()->clearHTML();
+$renderer->invoke( $logPage, $archived, true, 0, 'archived' );
+$html = $ctx->getOutput()->getHTML();
+centralCheck( str_contains( $html, 'value="restore" name="archiveAction"' ), 'archived order renders restore form' );
+centralCheck( $control->archiveTask( $task, false, $a ), 'restore confirmed order' );
+$restored = $lookup( 'current', $id );
+centralCheck( $restored && $restored['state'] === 'confirmed' && $restored['canArchive'] && !$lookup( 'archived', $id ), 'restored order retains confirmation' );
+centralCheck( (array)$originalRow === (array)$control->globalRow( $id ), 'restore leaves engine row completely unchanged' );
+$ctx->getOutput()->clearHTML();
+$renderer->invoke( $logPage, $restored, true, 0, 'current' );
+centralCheck( str_contains( $ctx->getOutput()->getHTML(), 'value="archive" name="archiveAction"' ), 'confirmed order renders archive form' );
+$ctx->getOutput()->clearHTML();
+$renderer->invoke( $logPage, $restored, false, 0, 'current' );
+centralCheck( !str_contains( $ctx->getOutput()->getHTML(), 'name="archiveAction"' ), 'archive form requires management access' );
+centralCheck( $control->archiveTask( $task, false, $a ), 'repeated restore idempotent' );
+$events = OrderEvents::list( $db, $task );
+foreach ( [ 'archive' => $b, 'restore' => $a ] as $action => $performer ) {
+    $matches = array_values( array_filter( $events, static fn ( $r ) => $r['action'] === $action ) );
+    centralCheck( count( $matches ) === 1 && $matches[0]['userId'] === $performer, "$action logged only once with performer" );
+}
+
+// Permanently ended orders can be filed, without fabricating a completion report.
+$stoppedTask = 'Auftrag ' . $stoppedId;
+centralCheck( $control->close( $stoppedId, $b ), 'end stopped order' );
+$ended = $lookup( 'current', $stoppedId );
+centralCheck( $ended && $ended['state'] === 'closed' && $ended['canArchive'], 'ended engine order can archive' );
+centralCheck( $control->archiveTask( $stoppedTask, true, $b ), 'archive ended order' );
+$archivedEnded = $lookup( 'archived', $stoppedId );
+centralCheck( $archivedEnded && $archivedEnded['state'] === 'closed' && !$archivedEnded['canResume'], 'archived ended order is not marked confirmed' );
+centralCheck( $control->archiveTask( $stoppedTask, false, $b ), 'restore ended order' );
+centralCheck( $lookup( 'current', $stoppedId )['state'] === 'closed', 'restored ended order cannot be resumed' );
+centralCheck( !$control->archiveTask( 'Nonexistent fixture ' . $a, true, $b ), 'unknown task cannot be archived' );
+foreach ( [ 'draft', 'research', 'approval', 'ready', 'executing', 'stop-requested', 'halted', 'stopped', 'report' ] as $state ) {
+    centralCheck( !OrderControl::canArchive( (object)[ 'uaio_state' => $state ], [], time(),
+        (object)[ 'uaior_status' => 'pending', 'uaior_expires' => time()+1000 ] ), "cannot archive state $state" );
+}
+echo "ALL UAI ARCHIVE TESTS PASS\n";

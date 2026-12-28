@@ -5,6 +5,7 @@ declare( strict_types = 1 );
 namespace AEWI\UserAI;
 
 use Wikimedia\Rdbms\IDatabase;
+use MediaWiki\Permissions\Authority;
 
 /** Order lifecycle shared by the wiki owner UI and the authenticated assistant. */
 final class OrderControl {
@@ -133,34 +134,57 @@ final class OrderControl {
 		} );
 	}
 
-	/** Owner-only reversible filing of terminal legacy orders, never a completion report. */
-	public function archiveLegacy( int $owner, int $actor, string $task, bool $archive, ?int $performer = null ): bool {
+	/** Filing is independent of the order state. Only definitively ended orders
+	 * and eligible historical orders can be filed; stopped orders remain resumable.
+	 * The same predicate is used by the logbook and the POST handler. */
+	public static function canArchive( ?object $order, array $rows, int $now, ?object $review = null ): bool {
+		if ( self::legacyHasOpenReviews( $rows ) ) {
+			return false;
+		}
+		if ( $order ) {
+			return self::effectiveState( $order, $review, $now ) === 'closed';
+		}
+		// Legacy reviews predate the optional creation timestamp. A recorded draft
+		// and absence of open reviews suffice; never invent a timestamp.
+		foreach ( $rows as $row ) {
+			if ( $row->uaior_phase === 'draft' ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Reversible filing by globally unique task, not by the current executor.
+	 * Caller has already checked the central logbook management permission. */
+	public function archiveTask( string $task, bool $archive, int $performer ): bool {
 		if ( $task === '' || strlen( $task ) > 120 ) {
 			return false;
 		}
-		return $this->reviews->withOrderLock( function () use ( $owner, $actor, $task, $archive, $performer ): bool {
-			$identity = [ 'uaia_owner' => $owner, 'uaia_actor' => $actor, 'uaia_task' => $task ];
+		return $this->reviews->withOrderLock( function () use ( $task, $archive, $performer ): bool {
+			$rows = iterator_to_array( $this->db->newSelectQueryBuilder()->select( '*' )
+				->from( 'uai_order_review' )->where( [ 'uaior_task' => $task ] )
+				->orderBy( [ 'uaior_created', 'uaior_id' ] )->forUpdate()->caller( __METHOD__ )->fetchResultSet(), false );
+			if ( !$rows ) { return false; }
+			$identity = [ 'uaia_task' => $task ];
 			if ( !$archive ) {
+				// Restore existing archives regardless of executor changes or old storage pair.
 				$this->db->newDeleteQueryBuilder()->deleteFrom( 'uai_order_archive' )
 					->where( $identity )->caller( __METHOD__ )->execute();
 				if ( $this->db->affectedRows() ) { OrderEvents::record( $this->db, $task, $performer, 'restore' ); }
 				return true;
 			}
-			if ( $this->rowForTask( $task ) ) {
-				return false;
+			$order = $this->rowForTask( $task );
+			$review = $order ? $this->reviews->find( $order->uaio_review, true ) : null;
+			if ( !self::canArchive( $order, $rows, time(), $review ) ) { return false; }
+			if ( $this->db->newSelectQueryBuilder()->select( 'uaia_task' )->from( 'uai_order_archive' )
+				->where( $identity )->forUpdate()->caller( __METHOD__ )->fetchField() !== false ) {
+				return true;
 			}
-			$rows = iterator_to_array( $this->db->newSelectQueryBuilder()->select( [ 'uaior_phase', 'uaior_status', 'uaior_created' ] )
-				->from( 'uai_order_review' )->where( [ 'uaior_owner' => $owner, 'uaior_actor' => $actor,
-					'uaior_task' => $task ] )->forUpdate()->caller( __METHOD__ )->fetchResultSet(), false );
-			$hasDraft = false;
-			foreach ( $rows as $row ) {
-				$hasDraft = $hasDraft || ( $row->uaior_phase === 'draft' && (int)$row->uaior_created > 0 );
-			}
-			if ( !$hasDraft || self::legacyHasOpenReviews( $rows ) ) {
-				return false;
-			}
+			// Stable original participants, even after a takeover by another executor.
+			$participants = OrderParticipants::ids( $order, $rows[0] );
 			$this->db->newInsertQueryBuilder()->insertInto( 'uai_order_archive' )->ignore()
-				->row( $identity + [ 'uaia_archived' => time() ] )->caller( __METHOD__ )->execute();
+				->row( $identity + [ 'uaia_owner' => $participants['requesterId'], 'uaia_actor' => $participants['assigneeId'],
+					'uaia_archived' => time() ] )->caller( __METHOD__ )->execute();
 			if ( $this->db->affectedRows() ) { OrderEvents::record( $this->db, $task, $performer, 'archive' ); }
 			return true;
 		} );
@@ -168,16 +192,17 @@ final class OrderControl {
 
 	public static function canResume( object $row ): bool {
 		$results = json_decode( $row->uaio_results, true, 512, JSON_THROW_ON_ERROR );
-		return $row->uaio_state === 'stopped' && count( $results ) === (int)$row->uaio_next &&
-			!array_filter( $results, static fn ( $r ) => $r['status'] !== 'confirmed' );
+		return in_array( $row->uaio_state, [ 'stopped', 'halted' ], true ) &&
+			( $row->uaio_state !== 'halted' || $results !== [] ) && count( $results ) === (int)$row->uaio_next &&
+			!array_filter( $results, static fn ( $r ) => !OrderOutcome::continuable( $r ) );
 	}
 
-	public function resume( int $id, int $owner, int $actor, int $performer ): object {
-		return $this->reviews->withOrderLock( function () use ( $id, $owner, $actor, $performer ) {
+	public function resume( int $id, int $owner, int $actor, int $performer, ?Authority $authority = null ): object {
+		return $this->reviews->withOrderLock( function () use ( $id, $owner, $actor, $performer, $authority ) {
 			$row = $this->globalRow( $id );
 			if ( $row ) { $row = $this->syncLocked( $row ); }
 			if ( !$row || !self::canResume( $row ) ) {
-				throw new \RuntimeException( 'Only stopped orders with confirmed prior writes can resume.' );
+				throw new \RuntimeException( 'Only stopped or halted orders with durable, safely consumed prior outcomes can resume.' );
 			}
 			$active = $this->db->newSelectQueryBuilder()->select( '*' )->from( 'uai_order' )
 				->where( [ 'uaio_actor' => $actor, 'uaio_owner' => $owner ] )
@@ -192,11 +217,14 @@ final class OrderControl {
 			}
 			$plan = json_decode( $row->uaio_plan, true, 512, JSON_THROW_ON_ERROR );
 			$results = json_decode( $row->uaio_results, true, 512, JSON_THROW_ON_ERROR );
+			if ( $authority !== null ) {
+				$results = RefreshPageLinks::reconcile( $results, $authority );
+			}
 			$next = (int)$row->uaio_next;
 			if ( $next > count( $plan ) ) { throw new \RuntimeException( 'Invalid checkpoint.' ); }
 			$phase = !$plan ? 'draft' : ( $next === count( $plan ) ? 'report' : 'fields' );
 			$text = $phase === 'draft' ? $row->uaio_draft : ( $phase === 'report' ?
-				json_encode( $results, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR ) : $row->uaio_plan );
+				OrderLimits::report( $results ) : $row->uaio_plan );
 			$this->reviews->closeOrder( (int)$row->uaio_owner, (int)$row->uaio_actor, $row->uaio_task );
 			$b = random_bytes( 16 );
 			$b[6] = chr( ( ord( $b[6] ) & 15 ) | 64 );
@@ -210,6 +238,7 @@ final class OrderControl {
 			$this->db->newUpdateQueryBuilder()->update( 'uai_order' )->set( [
 				'uaio_owner' => $owner, 'uaio_actor' => $actor, 'uaio_state' => $state,
 				'uaio_review' => $review, 'uaio_updated' => time(),
+				'uaio_results' => json_encode( $results, JSON_THROW_ON_ERROR ),
 			] )->where( [ 'uaio_id' => $id ] )->caller( __METHOD__ )->execute();
 			OrderEvents::record( $this->db, $row->uaio_task, $performer, 'resume' );
 			return $this->globalRow( $id );
@@ -245,6 +274,31 @@ final class OrderControl {
 		$this->db->newDeleteQueryBuilder()->deleteFrom( 'uai_progress' )->where( [
 			'uaip_owner' => (int)$row->uaio_owner, 'uaip_actor' => (int)$row->uaio_actor, 'uaip_task' => $row->uaio_task,
 		] )->caller( __METHOD__ )->execute();
+	}
+
+	/** Permanent ending is distinct from a pause and from a confirmed report. */
+	public static function canClose( object $row ): bool {
+		return $row->uaio_state === 'stopped';
+	}
+
+	public function close( int $id, int $performer ): bool {
+		return $this->reviews->withOrderLock( function () use ( $id, $performer ): bool {
+			$row = $this->globalRow( $id );
+			if ( !$row ) { return false; }
+			$row = $this->syncLocked( $row );
+			if ( $row->uaio_state === 'closed' ) { return true; }
+			// Never convert an active or unresolved claim into an ended order.
+			if ( !self::canClose( $row ) ) { return false; }
+			$review = $this->reviews->find( $row->uaio_review, true );
+			if ( $review && $review->uaior_status === 'pending' ) {
+				$this->reviews->stop( $review );
+			}
+			$this->reviews->closeOrder( (int)$row->uaio_owner, (int)$row->uaio_actor, $row->uaio_task );
+			$this->setState( $row, 'closed' );
+			$this->clearProgress( $row );
+			OrderEvents::record( $this->db, $row->uaio_task, $performer, 'close' );
+			return true;
+		} );
 	}
 
 	/** Stop only under an account lock; approvals and execution share this lock. */

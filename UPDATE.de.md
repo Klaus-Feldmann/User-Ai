@@ -1,8 +1,12 @@
-# Upgrade auf User AI 0.6.0
+# Upgrade auf User AI 0.6.6
 
 [English](UPDATE.md)
 
 Die bisher öffentliche Version 0.3.4-beta verwaltet den Auftragsablauf teilweise lokal. Seit der grundlegenden Umstellung auf UAI 0.5 erfolgt dies im Wiki. Daher empfehlen wir eine **bereinigte Neuinstallation der Software unter Erhaltung der vorhandenen Daten**.
+
+## Von 0.6.0–0.6.5
+
+Offene Aufträge sicher anhalten und Datenbank sowie Konfiguration sichern. UserAI-Verzeichnis durch 0.6.6 ersetzen, `php maintenance/run.php rebuildLocalisationCache --force` ausführen, dauerhaft laufende PHP-/Job-Prozesse und die KI-App neu starten und neu verbinden. Kein zusätzliches UAI-Datenbankupdate, keine Konfigurationsänderung und kein MCP-Update erforderlich. Optionales RPL getrennt gemäß dessen eigener Upgrade-Anleitung installieren und die beabsichtigten Rechte sowie OAuth-Freigabe `editpage` einrichten. Der Adapter 0.5.0 bleibt unverändert.
 
 ## Wechsel von der bisherigen öffentlichen Version
 
@@ -20,7 +24,7 @@ Die bisher öffentliche Version 0.3.4-beta verwaltet den Auftragsablauf teilweis
 5. Den neuen MCP-Adapter auf dem KI-Rechner in einem unbenutzten Verzeichnis installieren:
 
    ```sh
-   ./install.command --target "$HOME/Applications/UserAI-0.6.0" \
+   ./install.command --target "$HOME/Applications/UserAI-0.6.6" \
       --previous "$HOME/Applications/UserAI" --connector userai --replace-connector
    ```
 
@@ -31,7 +35,7 @@ Bei einem Fehler nach Datenbankänderungen die zusammengehörige Sicherung aus D
 
 ## AufEinWort bzw. bestehende 0.6.0-alpha.14-Installation
 
-Der Versionswechsel von 0.6.0-alpha.14 auf 0.6.0 erfordert nur den Austausch des Extension-Verzeichnisses. Die vorhandene Datenbank und Einstellungen bleiben unverändert. Der generische Adapter 0.5.0-alpha.1 ist bereits kompatibel; um den regulären Adapter 0.5.0 zu installieren, bei beendeter KI-App:
+Der Versionswechsel von 0.6.0-alpha.14 auf 0.6.6 erfordert nur den Austausch des Extension-Verzeichnisses. Die vorhandene Datenbank und Einstellungen bleiben unverändert. Der generische Adapter 0.5.0-alpha.1 ist bereits kompatibel; um den regulären Adapter 0.5.0 zu installieren, bei beendeter KI-App:
 
 ```sh
 bash server/update.sh "/Pfad/zum/installierten/server"

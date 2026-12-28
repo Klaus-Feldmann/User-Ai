@@ -31,13 +31,13 @@ zu 500 kompakte Einträge pro Aufruf. order-submit enthält die vollständigen k
 Seitenanlagen/Änderungen einschließlich der Basisrevision bei Änderungen.
 Die Liste wird auf dem Wiki unveränderlich gespeichert und zur gemeinsamen
 Schreibfreigabe vorgelegt. Erst state ready gestattet order-run-package oder order-run.
-order-run-package nimmt dieselbe orderId, expectedNext (den zuletzt bestätigten
+order-run-package nimmt dieselbe orderId, expectedNext (den zuletzt gespeicherten
 serverseitigen next-Index) und optional limit (1–100, Standard 100). Jede
 Änderung wird einzeln beansprucht, dauerhaft festgeschrieben, ausgeführt,
 rückgelesen und ihr Ergebnis vor der nächsten Änderung festgeschrieben.
 Nach 8 Sekunden Laufzeit wird keine weitere Änderung begonnen, auch wenn
 das Paketlimit noch nicht erreicht ist. Ein einzelner langsamer Vorgang
-kann länger dauern. Die Antwort enthält processedInPackage, confirmedTotal,
+kann länger dauern. Die Antwort enthält processedInPackage, confirmedTotal, observedLaterTotal, exceptionTotal,
 next und nur die Ergebnisse dieses Pakets; order-status liefert weiterhin
 alle Einzelergebnisse. Nur bei ready und mit dem neuen next fortfahren.
 Falls kein Fortschritt erzielt wurde, zuerst order-status auslesen.
@@ -91,20 +91,25 @@ nicht erneut ausführen.
 
 ## Auftragslogbuch
 
-get-order-log liest die eigene Historie ohne Auftragserstellung. Mit
+get-order-log liest die zentrale Historie ohne Auftragserstellung. Mit
 scope=current, archived oder all lassen sich auch alte Aufträge und
 abgelegte Einträge prüfen. Freigabestatus und ursprüngliche Entscheidung
-sind getrennte Angaben. Ist ein Altauftrag technisch beendet, aber ohne
-bestätigten Bericht, kann nur der Auftraggeber ihn als erledigt ablegen.
-Die Ablage ist reversibel und ändert keinen Abschlussbericht.
+sind getrennte Angaben. Seit 0.6.5 können berechtigte uai-editor-Mitglieder
+endgültig beendete und bestätigte Aufträge sowie geeignete Altaufträge
+im zentralen Logbuch archivieren und wieder zurückholen. Ein lediglich
+angehaltener, laufender oder noch unbestätigter Auftrag kann nicht
+archiviert werden. Die Ablage ist reversibel und verändert weder den
+Auftragszustand noch den Abschlussbericht. canArchive und canRestore
+werden im lesenden get-order-log zurückgegeben.
 
 
 ## Zentrale Auftragsbearbeitung
 Auftragswerkzeuge setzen die Gruppe uai-editor voraus. Alle Mitglieder können
-jeden Auftrag anhand der zentralen Nummer einsehen und stoppen. Ein gestoppter
+jeden Auftrag anhand der zentralen Nummer einsehen und stoppen. Ein gestoppter oder sicher fortsetzbarer angehaltener
 Auftrag kann mit order-resume unter derselben Nummer wieder aufgenommen werden,
-wenn alle bisherigen Schreibvorgänge bestätigt sind. Er erhält eine neue
-Freigabe; bestätigte Vorgänge werden nicht wiederholt. Andere Ausführende können
+wenn alle verbrauchten Indizes dauerhaft protokollierte, einzeln abschließbare
+Ergebnisse haben. Er erhält eine neue Freigabe; bereits protokollierte
+Vorgänge werden nicht wiederholt. Andere Ausführende können
 den Auftrag so übernehmen, ohne den ursprünglichen Auftraggeber oder
 Auftragnehmer zu überschreiben. Chatverläufe werden nicht übertragen. Der
 Arbeitsstand ist im Auftrag und die Zuständigkeit im Logbuch erfasst.
@@ -114,3 +119,52 @@ includeToolCatalog=true aufrufen. Ist ein installiertes Auftragswerkzeug inaktiv
 den Benutzer auf die benötigte Gruppe uai-editor hinweisen.
 
 For migrations and adjustments, begin with read-only inventory and check the installed tool catalog. Plan concrete operations, obtain the applicable research/write approvals, verify each result and record failures. Do not assume a universal source-to-target mapping or remove source data before verification. Database/extension updates remain administrative work.
+
+Seit 0.6.1: Linkaktualisierung als eigenständiger Wartungsauftrag (keine Mischung mit Inhaltsbearbeitung). order-submit erhält je Seite action=refresh-page-links, title, pageId, baseRevisionId und summary, ohne source/contentModel. Nach Freigabe mit refresh-page-links genau eine oder mit order-run-package bis zu 100 Seiten ausführen. Die Seitenauswahl erfolgt vorher lesend; keine rekursive Verarbeitung. Eine bestätigte native Linkaktualisierung setzt LinksUpdateComplete der freigegebenen Revision und unveränderte Seitenidentität bei der Rückprüfung voraus. Aufträge mit unbestätigter Aktualisierung nicht automatisch wiederholen; erst Ursache und Jobstand prüfen. Andere Extension-Jobs gelten nicht als bestätigt. Kategorieänderungen sind begrenzte Beobachtungen, keine universelle Fehlerdiagnose.
+
+
+Seit 0.6.2: Ein isolierter Seitenfehler (z. B. Revisionskonflikt, seitenspezifische
+native Ablehnung, abweichende Rücklesung nach erfolgreichem Edit oder noch
+nicht beobachteter Abschluss einer anerkannten Linkaktualisierung) verbraucht
+seinen Index. Die nächste freigegebene Seite darf bearbeitet werden, solange
+state ready ist; keine Wiederholung einer bereits protokollierten Operation.
+Nicht bearbeitete, unbestätigte und abweichende Einzelvorgänge im Abschlussbericht
+aufführen. Globale Fehler (z. B. Ratenlimit, abgelaufene Verbindung, fehlende
+Freigabe, nicht bestätigter DB-Commit, unbekannter interner Fehler) und
+ungeklärte Claims stoppen weiterhin. Ein gestoppter bzw. sicher fortsetzbarer
+alter halted-Auftrag erhält über order-resume eine neue Freigabe am
+unveränderten nächsten Index. Auf Wunsch des Betreuers anhalten.
+
+Vor Wiederaufnahme und Erzeugung des Abschlussberichts werden anerkannte, aber
+noch nicht beobachtete Linkaktualisierungen lesend erneut geprüft. Bei derselben
+Seiten-ID und Basisrevision und einem strikt späteren primären
+page_links_updated-Zeitstempel erscheint status observed-later samt followUp;
+das ist ein Nachweis einer späteren Linkaktualisierung, keine nachträgliche
+Behauptung, dass der konkrete LinksUpdateComplete-Hook beobachtet wurde.
+Ursprung des Updates bleibt ungeklärt; weder Kategoriefehlerfreiheit noch
+unabhängige Extension-Jobs werden automatisch bestätigt. Ohne späteren
+Nachweis bleibt der Vorgang unconfirmed. Kein erneuter Purge. Ein bereits
+erzeugter Abschlussbericht bleibt unverändert.
+
+Ist zum Abschlussbericht noch ein nativer Wartungsvorgang ausstehend, kann
+der Betreuer den Bericht zurückstellen und den Auftrag erneut zur Berichtprüfung
+aufnehmen; bei next = planned werden dabei keine Seiten erneut verarbeitet.
+
+
+### Endgültiges Beenden eines angehaltenen Auftrags (0.6.4)
+
+Ein angehaltener Auftrag kann im UAI-Auftragslogbuch über „Auftrag endgültig
+beenden“ oder durch das Werkzeug order-close endgültig beendet werden.
+Ein Auftrag im Zustand stopped kann andernfalls weiterhin mit neuer Freigabe
+wieder aufgenommen werden, sofern sein Arbeitsstand dies zulässt.
+Das endgültige Beenden bewahrt alle Ergebnisse und Freigabeentscheidungen
+und erzeugt keinen bestätigten Abschlussbericht. Laufende oder ungeklärte
+Schreibvorgänge (executing/stop-requested) dürfen dadurch nicht geschlossen
+werden. Nur uai-editor-Mitglieder können den Auftrag beenden.
+
+Bei order-submit-rpl kann selectionLimit die Auswahlgrenze für einen
+einzelnen Wartungsauftrag auf 1 bis 5000 Seiten setzen (Standard 5000).
+Bei einer Überschreitung bleibt der Auftrag in der Recherchephase; erst nach
+ausdrücklicher Zustimmung zur Teilverarbeitung darf allowPartial=true
+gesetzt werden. Dann wird die Oberseite nicht ausgewählt. Die konkrete
+Schreibfreigabe bleibt erforderlich.

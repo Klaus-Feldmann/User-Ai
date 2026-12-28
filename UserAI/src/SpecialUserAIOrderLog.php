@@ -59,8 +59,7 @@ final class SpecialUserAIOrderLog extends SpecialPage {
 					$out->addWikiMsg( 'sessionfailure' );
 					return;
 				}
-				$pair = $control->taskAccount( $archiveTask );
-				$ok = $pair && $control->archiveLegacy( (int)$pair->uaior_owner, (int)$pair->uaior_actor, $archiveTask, $archiveAction === 'archive', $performer );
+				$ok = $control->archiveTask( $archiveTask, $archiveAction === 'archive', $performer );
 				$offset = 0;
 			} elseif ( $legacy !== null ) {
 				if ( $legacy === '' || strlen( $legacy ) > 120 ||
@@ -71,16 +70,20 @@ final class SpecialUserAIOrderLog extends SpecialPage {
 				$pair = $control->taskAccount( $legacy );
 				$ok = $pair && $control->closeLegacy( (int)$pair->uaior_owner, (int)$pair->uaior_actor, $legacy, $performer );
 			} else {
+				$close = $request->getVal( 'closeOrder' ) !== null;
 				$resume = $request->getVal( 'resumeOrder' ) !== null;
-				$id = $request->getInt( $resume ? 'resumeOrder' : 'stopOrder' );
-				if ( $id < 1 || !$this->getUser()->matchEditToken( $request->getVal( 'token' ) ?? '', ( $resume ? 'uai-resume-' : 'uai-stop-' ) . $id ) ) {
+				$id = $request->getInt( $close ? 'closeOrder' : ( $resume ? 'resumeOrder' : 'stopOrder' ) );
+				$salt = ( $close ? 'uai-close-' : ( $resume ? 'uai-resume-' : 'uai-stop-' ) ) . $id;
+				if ( $id < 1 || !$this->getUser()->matchEditToken( $request->getVal( 'token' ) ?? '', $salt ) ) {
 					$out->addWikiMsg( 'sessionfailure' );
 					return;
 				}
 				$order = $control->globalRow( $id );
-				if ( $resume && $order && OrderAccess::readableOrder( $this->getAuthority(), $order ) ) {
+				if ( $close ) {
+					$ok = $order && $control->close( $id, $performer );
+				} elseif ( $resume && $order && OrderAccess::readableOrder( $this->getAuthority(), $order ) ) {
 					try {
-						$ok = (bool)$control->resume( $id, (int)$order->uaio_owner, (int)$order->uaio_actor, $performer );
+						$ok = (bool)$control->resume( $id, (int)$order->uaio_owner, (int)$order->uaio_actor, $performer, $this->getAuthority() );
 					} catch ( \RuntimeException ) { $ok = false; }
 				} elseif ( !$resume ) {
 					$ok = $order && $control->stop( (int)$order->uaio_owner, (int)$order->uaio_actor, $id, $performer );
@@ -129,6 +132,13 @@ final class SpecialUserAIOrderLog extends SpecialPage {
 				$out->addHTML( Html::element( 'pre', [], json_encode( $failure,
 					JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR ) ) );
 			}
+			if ( $entry['laterObservations'] ) {
+				$out->addHTML( Html::element( 'p', [], $this->msg( 'userai-order-log-later-observations' )->text() ) );
+				foreach ( $entry['laterObservations'] as $observation ) {
+					$out->addHTML( Html::element( 'pre', [], json_encode( $observation,
+						JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR ) ) );
+				}
+			}
 		}
 		$links = [];
 		if ( $offset > 0 ) {
@@ -155,7 +165,7 @@ final class SpecialUserAIOrderLog extends SpecialPage {
 		if ( !$canManage ) { return; }
 		$fields = '';
 		$message = '';
-		if ( $entry['archivedAt'] !== null || $entry['canArchiveLegacy'] ) {
+		if ( $entry['canRestore'] || $entry['canArchive'] ) {
 			$action = $entry['archivedAt'] !== null ? 'restore' : 'archive';
 			$fields = Html::hidden( 'archiveTask', $task ) . Html::hidden( 'archiveAction', $action ) .
 				Html::hidden( 'token', $this->getUser()->getEditToken( self::archiveTokenSalt( $task, $action ) ) );
@@ -175,6 +185,27 @@ final class SpecialUserAIOrderLog extends SpecialPage {
 				Html::hidden( 'token', $this->getUser()->getEditToken( self::legacyTokenSalt( $task ) ) );
 			$message = $state === 'confirmed' ? 'userai-order-log-close-legacy-permissions' : 'userai-order-log-close-legacy';
 		}
+		if ( $entry['canStop'] && $entry['canResume'] && $entry['archivedAt'] === null ) {
+			$id = $entry['engineOrderId'];
+			$resumeFields = Html::hidden( 'resumeOrder', (string)$id ) .
+				Html::hidden( 'token', $this->getUser()->getEditToken( 'uai-resume-' . $id ) ) .
+				Html::element( 'button', [ 'type' => 'submit', 'class' => 'cdx-button' ],
+					$this->msg( 'userai-order-log-resume' )->text() );
+			$out->addHTML( Html::rawElement( 'form', [
+				'method' => 'post', 'action' => $this->getPageTitle()->getLocalURL( [ 'offset' => $offset, 'scope' => $scope ] ),
+			], $resumeFields ) );
+		}
+		if ( $entry['canClose'] && $entry['archivedAt'] === null ) {
+			$id = $entry['engineOrderId'];
+			$closeFields = Html::hidden( 'closeOrder', (string)$id ) .
+				Html::hidden( 'token', $this->getUser()->getEditToken( 'uai-close-' . $id ) ) .
+				Html::element( 'button', [ 'type' => 'submit', 'class' => 'cdx-button cdx-button--action-destructive' ],
+					$this->msg( 'userai-order-log-close-order' )->text() );
+			$out->addHTML( Html::rawElement( 'form', [
+				'method' => 'post', 'action' => $this->getPageTitle()->getLocalURL( [ 'offset' => $offset, 'scope' => $scope ] ),
+			], $closeFields ) );
+		}
+
 		if ( $message !== '' ) {
 			$class = 'cdx-button' . ( $entry['canStop'] || $entry['canCloseLegacy'] ? ' cdx-button--action-destructive' : '' );
 			$fields .= Html::element( 'button', [ 'type' => 'submit', 'class' => $class ], $this->msg( $message )->text() );

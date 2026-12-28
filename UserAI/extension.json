@@ -1,7 +1,6 @@
 {
   "name": "UserAI",
-  "version": "0.6.0",
-  "url": "https://www.mediawiki.org/wiki/Extension:User_AI",
+  "version": "0.6.6",
   "author": [
     "Klaus Feldmann / AufEinWort (Softwaredesign)",
     "ChatGPT/Sophos (Programmierung)"
@@ -79,7 +78,8 @@
     "RestCheckCanExecute": "AEWI\\UserAI\\ConnectionHooks::onRestCheckCanExecute",
     "BeforePageDisplay": "AEWI\\UserAI\\ConnectionHooks::onBeforePageDisplay",
     "SiteNoticeAfter": "AEWI\\UserAI\\ConnectionHooks::onSiteNoticeAfter",
-    "RestAfterExecute": "AEWI\\UserAI\\ConnectionHooks::onRestAfterExecute"
+    "RestAfterExecute": "AEWI\\UserAI\\ConnectionHooks::onRestAfterExecute",
+    "LinksUpdateComplete": "AEWI\\UserAI\\RefreshPageLinks::onLinksUpdateComplete"
   },
   "RestRoutes": [
     {

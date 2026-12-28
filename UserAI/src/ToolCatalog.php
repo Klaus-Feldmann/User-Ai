@@ -46,6 +46,7 @@ final class ToolCatalog {
 		$catalog->tools = array_values( array_filter(
 			$catalog->tools,
 			static fn ( object $tool ): bool => ( $canManage || $includeInactive || $tool->access !== 'editor' ) && ( $hasSws || !( $tool->requiresSws ?? false ) ) &&
+				( $tool->name !== 'order-submit-rpl' || RplIntegration::available() ) &&
 				( $tool->name !== 'pprobe-get-page-tests' || class_exists( \MediaWiki\Extension\ParserProbe\ProbeResults::class ) ) &&
 				( !isset( $tool->requiresExtension ) || \MediaWiki\Registration\ExtensionRegistry::getInstance()->isLoaded( $tool->requiresExtension ) ) &&
 				( !isset( $tool->requiresApiModule ) || array_key_exists( $tool->requiresApiModule,

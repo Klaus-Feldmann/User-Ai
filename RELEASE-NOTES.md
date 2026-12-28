@@ -1,3 +1,14 @@
+# User AI 0.6.6 — cumulative regular release
+
+Consolidates the tested 0.6.1–0.6.6 extension changes without changing the generic MCP adapter 0.5.0.
+
+- Separate content (500 pages) and maintenance (5,000 pages) orders; revision-bound approval, up to 100 operations per package, optional lower selection limit and explicit oversized-selection consent.
+- Native nonrecursive link refresh and optional RPL scope planning/execution, without content edits. Full selection requests the root last after confirmed members.
+- Page-local failures retained with native diagnostics; system-wide errors and uncertain operations stop execution. Later primary timestamp evidence is distinct from confirmed completion. No automatic replay.
+- Permanently end stopped orders, archive/restore eligible closed or confirmed orders and historical orders with a draft even when creation date is unknown. Original parties, plans, reviews and results remain intact.
+- No new UAI SQL schema or adapter changes since 0.6.0. See the [upgrade guide](UPDATE.md). Optional RPL 0.5.0 has its own schema upgrade.
+- Isolated MediaWiki 1.47/MariaDB regressions cover order packages, native refresh, scope planning, review controls and archive/restore. AufEinWort production testing included a 2,000-entry maintenance request, archive controls and subsequent confirmed documentation edits; outcomes are recorded as confirmed, pending or exceptional rather than presumed successful. This is selected operational evidence, not proof that every downstream job or every deployment is correct. Existing limits of 0.6.0 remain.
+
 # User AI 0.6.0 — regular release
 
 - Server-owned dynamic catalogue and wiki-side order engine, authorized by MediaWiki account and UAI approval.

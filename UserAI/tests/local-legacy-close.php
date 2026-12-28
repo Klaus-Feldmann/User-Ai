@@ -14,13 +14,13 @@ function legacyCheck( $condition, $message ) {
 	if ( !$condition ) { throw new RuntimeException( $message ); }
 	echo "PASS $message\n";
 }
-function fixtureReview( $db, $owner, $actor, $task, $phase, $status, $decision = null ) {
+function fixtureReview( $db, $owner, $actor, $task, $phase, $status, $decision = null, $created = true ) {
 	$hex = bin2hex( random_bytes( 16 ) );
 	$id = substr($hex,0,8).'-'.substr($hex,8,4).'-4'.substr($hex,13,3).'-8'.substr($hex,17,3).'-'.substr($hex,20);
 	$db->newInsertQueryBuilder()->insertInto( 'uai_order_review' )->row( [
 		'uaior_id' => $id, 'uaior_owner' => $owner, 'uaior_actor' => $actor, 'uaior_task' => $task,
 		'uaior_phase' => $phase, 'uaior_status' => $status, 'uaior_text' => 'Fixture',
-		'uaior_feedback' => '', 'uaior_expires' => time()+1800, 'uaior_created' => time()-60,
+		'uaior_feedback' => '', 'uaior_expires' => time()+1800, 'uaior_created' => $created ? time()-60 : null,
 		'uaior_decided' => $decision === null ? null : time()-30, 'uaior_decision' => $decision,
 	] )->caller( __FUNCTION__ )->execute();
 	return $id;
@@ -63,3 +63,26 @@ $engineRow = $db->newSelectQueryBuilder()->select('*')->from('uai_order')->limit
 if ($engineRow) {
 	legacyCheck(!$control->closeLegacy((int)$engineRow->uaio_owner,(int)$engineRow->uaio_actor,$engineRow->uaio_task),'new engine order cannot be closed through legacy path');
 }
+legacyCheck($control->archiveTask($task,true,$owner),'legacy ended order can still archive');
+[$archivedLegacy] = $reviews->logPage(0,50,'archived');
+legacyCheck(isset($archivedLegacy[$task]),'legacy archive visible');
+legacyCheck($control->archiveTask($task,false,$owner),'legacy restore works');
+legacyCheck(!$control->archiveTask($task.' other',true,$owner),'open legacy order cannot archive');
+legacyCheck($control->archiveTask($confirmedTask,true,$owner),'legacy confirmed order can archive');
+legacyCheck($control->archiveTask($confirmedTask,false,$owner),'legacy confirmed restore works');
+$oldTask = $task.' historical no date';
+$oldDraft = fixtureReview($db,$owner,$actor,$oldTask,'draft','closed','approved',false);
+$oldReport = fixtureReview($db,$owner,$actor,$oldTask,'report','approved','approved',false);
+$oldOpen = $task.' historical open no date';
+fixtureReview($db,$owner,$actor,$oldOpen,'draft','approved','approved',false);
+$oldEnded = $task.' historical ended no date';
+fixtureReview($db,$owner,$actor,$oldEnded,'draft','stopped',null,false);
+$noDraft = $task.' historical no draft';
+fixtureReview($db,$owner,$actor,$noDraft,'report','approved','approved',false);
+legacyCheck($control->archiveTask($oldTask,true,$owner),'confirmed legacy missing date can archive');
+legacyCheck($control->archiveTask($oldEnded,true,$owner),'ended legacy missing date can archive');
+legacyCheck(!$control->archiveTask($oldOpen,true,$owner),'missing date does not bypass open approval guard');
+legacyCheck(!$control->archiveTask($noDraft,true,$owner),'historical order still requires recorded draft');
+legacyCheck($control->archiveTask($oldTask,false,$owner),'historical missing date can restore');
+legacyCheck($reviews->find($oldDraft,true)->uaior_created===null && $reviews->find($oldReport,true)->uaior_created===null,'original missing dates preserved');
+echo "ALL LEGACY ARCHIVE TESTS PASS\n";

@@ -585,6 +585,13 @@ final class NativeTools {
 				$page = ( new OrderLogReader( $db ) )->page(
 					$a['offset'] ?? 0, $limit, $a['scope'] ?? 'current', $authority );
 				foreach ( $page['orders'] as &$entry ) {
+					if ( $entry['planned'] > OrderLimits::CONTENT ) {
+						foreach ( [ 'events', 'failures', 'laterObservations' ] as $key ) {
+							$entry[$key . 'Total'] = count( $entry[$key] );
+							$entry[$key] = array_slice( $entry[$key], -OrderLimits::RESULT_PAGE );
+						}
+						$entry['largeOrderDetailsPaged'] = true;
+					}
 					$entry['reviews'] = array_map( static fn ( $r ) => [
 						'phase' => $r->uaior_phase, 'status' => $r->uaior_status,
 						'decision' => $r->uaior_decision,

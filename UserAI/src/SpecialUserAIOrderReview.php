@@ -175,8 +175,21 @@ final class SpecialUserAIOrderReview extends UnlistedSpecialPage {
 	 */
 	private function modelSummary( string $source ): string {
 		$plan = json_decode( $source );
-		if ( !is_array( $plan ) || !$plan || count( $plan ) > 500 ) {
+		if ( !is_array( $plan ) || !$plan || count( $plan ) > ( ( $plan[0]->action ?? null ) === 'refresh-page-links' ? OrderLimits::MAINTENANCE : OrderLimits::CONTENT ) ) {
 			return '';
+		}
+		if ( ( $plan[0]->action ?? null ) === 'refresh-page-links' ) {
+			foreach ( $plan as $change ) {
+				if ( !is_object( $change ) || ( $change->action ?? null ) !== 'refresh-page-links' ||
+					!is_string( $change->title ?? null ) || !is_string( $change->summary ?? null ) ||
+					!is_int( $change->pageId ?? null ) || $change->pageId < 1 ||
+					!is_int( $change->baseRevisionId ?? null ) || $change->baseRevisionId < 1 ||
+					property_exists( $change, 'source' ) || property_exists( $change, 'contentModel' ) ) { return ''; }
+			}
+			return Html::element( 'p', [ 'class' => 'userai-review-models' ],
+				$this->msg( 'userai-order-review-maintenance', count( $plan ) )->text() .
+				( ( $plan[0]->provider ?? null ) === 'rpl' && !( $plan[count( $plan ) - 1]->rplRoot ?? false )
+					? ' ' . $this->msg( 'userai-order-review-rpl-partial' )->text() : '' ) );
 		}
 		$counts = [];
 		foreach ( $plan as $change ) {
