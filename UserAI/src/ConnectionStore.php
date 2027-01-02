@@ -11,7 +11,7 @@ final class ConnectionStore {
 	public const APPROVED = 1;
 	public const ACTIVE = 2;
 	public const CLOSED = 3;
-	public const REQUEST_SECONDS = 120;
+	public const REQUEST_SECONDS = 600;
 	private const DEFAULT_SESSION_HOURS = 2;
 
 	public static function activeExpiration( int $now, mixed $hours ): int {

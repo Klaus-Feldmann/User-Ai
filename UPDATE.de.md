@@ -1,12 +1,22 @@
-# Upgrade auf User AI 0.6.6
+# Upgrade auf User AI 0.6.18
 
 [English](UPDATE.md)
 
 Die bisher öffentliche Version 0.3.4-beta verwaltet den Auftragsablauf teilweise lokal. Seit der grundlegenden Umstellung auf UAI 0.5 erfolgt dies im Wiki. Daher empfehlen wir eine **bereinigte Neuinstallation der Software unter Erhaltung der vorhandenen Daten**.
 
-## Von 0.6.0–0.6.5
+## Von UAI 0.6.x (einschließlich der öffentlichen 0.6.6)
 
-Offene Aufträge sicher anhalten und Datenbank sowie Konfiguration sichern. UserAI-Verzeichnis durch 0.6.6 ersetzen, `php maintenance/run.php rebuildLocalisationCache --force` ausführen, dauerhaft laufende PHP-/Job-Prozesse und die KI-App neu starten und neu verbinden. Kein zusätzliches UAI-Datenbankupdate, keine Konfigurationsänderung und kein MCP-Update erforderlich. Optionales RPL getrennt gemäß dessen eigener Upgrade-Anleitung installieren und die beabsichtigten Rechte sowie OAuth-Freigabe `editpage` einrichten. Der Adapter 0.5.0 bleibt unverändert.
+1. Laufende Aufträge sicher abschließen oder anhalten, ungewisse Schreibvorgänge prüfen. Datenbank, Konfiguration, Extension und Adapter sichern. KI-App beenden.
+2. Extension-Verzeichnis durch UserAI 0.6.18 ersetzen, `php maintenance/run.php rebuildLocalisationCache --force` ausführen und dauerhaft laufende PHP-/Job-Prozesse neu starten. Seit 0.6.6 keine zusätzliche UAI-Schemamigration.
+3. Bei einem MCP-Adapter älter als 0.5.2 diesen gemeinsam mit der Extension aus dem entpackten Release aktualisieren:
+
+   ```sh
+   bash server/update.sh "/Pfad/zum/installierten/server"
+   ```
+
+   Den tatsächlich installierten Adapterordner einsetzen. Das Skript sichert die bisherigen Dateien, installiert Code und npm-Abhängigkeiten und lässt private Verbindungseinstellungen unverändert.
+4. KI-App neu starten und neu verbinden; gegebenenfalls im Wiki freigeben. Eine ausstehende Freigabe ist kein Fehler. Bei tatsächlichen Fehlern kein Ersatzweg und keine automatische Wiederholung.
+5. Optionales RPL gemäß dessen eigener Upgrade-Anleitung installieren. Ab RPL 0.6.0 die beabsichtigten Rechte `refreshpagelinks` und `refreshpagelinks-batch` sowie OAuth-Freigaben prüfen. Ab RPL 0.6.3 sind Familienabhängigkeiten verfügbar. Keine pauschale Rechteerweiterung.
 
 ## Wechsel von der bisherigen öffentlichen Version
 
@@ -24,7 +34,7 @@ Offene Aufträge sicher anhalten und Datenbank sowie Konfiguration sichern. User
 5. Den neuen MCP-Adapter auf dem KI-Rechner in einem unbenutzten Verzeichnis installieren:
 
    ```sh
-   ./install.command --target "$HOME/Applications/UserAI-0.6.6" \
+   ./install.command --target "$HOME/Applications/UserAI-0.6.18" \
       --previous "$HOME/Applications/UserAI" --connector userai --replace-connector
    ```
 
@@ -33,15 +43,9 @@ Offene Aufträge sicher anhalten und Datenbank sowie Konfiguration sichern. User
 
 Bei einem Fehler nach Datenbankänderungen die zusammengehörige Sicherung aus Datenbank, Einstellungen und altem Code wiederherstellen, nicht nur ältere Extension-Dateien laden.
 
-## AufEinWort bzw. bestehende 0.6.0-alpha.14-Installation
+## Von 0.6.0-alpha.14
 
-Der Versionswechsel von 0.6.0-alpha.14 auf 0.6.6 erfordert nur den Austausch des Extension-Verzeichnisses. Die vorhandene Datenbank und Einstellungen bleiben unverändert. Der generische Adapter 0.5.0-alpha.1 ist bereits kompatibel; um den regulären Adapter 0.5.0 zu installieren, bei beendeter KI-App:
-
-```sh
-bash server/update.sh "/Pfad/zum/installierten/server"
-```
-
-Der vorhandene private Launcher bleibt erhalten, die Adapterdateien werden mit Sicherung ersetzt. App neu starten.
+Die oben beschriebenen Schritte für 0.6.x einschließlich Adapter-Update auf 0.5.2 ausführen. Für genau diesen historischen Ausgangsstand wurde der Schemawechsel bis 0.6.6 ohne zusätzliche Datenbankänderungen geprüft.
 
 ## Geprüfter Stand
 

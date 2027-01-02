@@ -6,6 +6,9 @@ namespace AEWI\UserAI;
 
 use MediaWiki\Context\IContextSource;
 use MediaWiki\Content\TextContent;
+use MediaWiki\Content\WikitextContent;
+use MediaWiki\Parser\ParserOptions;
+use Wikimedia\Timestamp\TimestampFormat as TS;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Registration\ExtensionRegistry;
 use AEWI\SWS\SWSExtension;
@@ -92,7 +95,11 @@ final class OrderEngine {
 		return [ 'orderId' => (int)$row->uaio_id, 'task' => $row->uaio_task, 'requesterId' => (int)$row->uaio_requester, 'assigneeId' => (int)$row->uaio_assignee, 'executorId' => (int)$row->uaio_actor, 'state' => $row->uaio_state,
 			'next' => (int)$row->uaio_next, 'planned' => count( $plan ),
 			'orderKind' => OrderLimits::kind( $plan ), 'provider' => $plan[0]['provider'] ?? null,
-			'rplScopeComplete' => ( $plan[0]['provider'] ?? null ) === 'rpl' ? ( $plan[count( $plan ) - 1]['rplRoot'] ?? false ) : null,
+			'rplScopeComplete' => ( $plan[0]['provider'] ?? null ) === 'rpl' ? ( isset( $plan[0]['rplPlan'] ) ? $plan[0]['rplPlan']['index'] + count( $plan ) === $plan[0]['rplPlan']['total'] : ( $plan[count( $plan ) - 1]['rplRoot'] ?? false ) ) : null,
+			'rplOverallPlan' => isset( $plan[0]['rplPlan'] ) ? [
+				'id' => $plan[0]['rplPlan']['id'], 'total' => $plan[0]['rplPlan']['total'],
+				'sectionStart' => $plan[0]['rplPlan']['index'], 'sectionEnd' => $plan[0]['rplPlan']['index'] + count( $plan )
+			] : null,
 			'results' => ( (int)$row->uaio_actor === $this->actor || OrderAccess::readableOrder( $this->ctx->getAuthority(), $row ) ) ? json_decode( $row->uaio_results, true, 512, JSON_THROW_ON_ERROR ) : [],
 			'approvalUrl' => SpecialPage::getTitleFor( 'UserAIOrderReview', $row->uaio_review )->getCanonicalURL() ];
 	}
@@ -206,6 +213,26 @@ final class OrderEngine {
 		}
 		return json_encode( json_decode( $approved, false, 512, JSON_THROW_ON_ERROR ), JSON_THROW_ON_ERROR ) ===
 			json_encode( json_decode( $actual, false, 512, JSON_THROW_ON_ERROR ), JSON_THROW_ON_ERROR );
+	}
+
+
+	/** Reproduce native signature PST on the exact approved wikitext with the
+	 * authenticated user, target title and saved revision timestamp. Only an
+	 * exact match is accepted; no fuzzy signature removal or arbitrary diff.
+	 * Non-signature discrepancies still fail closed. */
+	private function sameSignaturePst( Title $title, string $approved, mixed $actual, mixed $timestamp ): bool {
+		if ( !is_string( $actual ) || !is_string( $timestamp ) || !str_contains( $approved, '~~~' ) ) {
+			return false;
+		}
+		$services = MediaWikiServices::getInstance();
+		$user = $this->ctx->getAuthority()->getUser();
+		$options = ParserOptions::newFromUserAndLang( $user, $services->getContentLanguage() );
+		$options->setTimestamp( wfTimestamp( TS::MW, $timestamp ) );
+		$transformed = $services->getContentTransformer()->preSaveTransform(
+			new WikitextContent( $approved ), $title, $user, $options
+		);
+		return $transformed instanceof WikitextContent &&
+			self::sameSource( 'wikitext', $transformed->getText(), $actual );
 	}
 
 	private function plan( array $items ): array {
@@ -323,6 +350,7 @@ final class OrderEngine {
 						throw new InvalidArgumentException( 'A complete revised draft is required.' );
 					}
 					$this->reviews->closeOrder( $this->owner, $this->actor, $row->uaio_task );
+					RplIntegration::releaseClosed( $row );
 					$review = $this->review( $row->uaio_task, 'draft', $draft );
 					$this->set( $row, [
 						'uaio_state' => 'draft', 'uaio_review' => $review, 'uaio_draft' => $draft,
@@ -351,12 +379,34 @@ final class OrderEngine {
 					if ( $row->uaio_state !== 'research' ) { throw new RuntimeException( 'Draft approval required.' ); }
 					if ( $operation === 'order-submit-rpl' ) {
 						$selectionLimit = $a['selectionLimit'] ?? OrderLimits::MAINTENANCE;
-						$selection = RplIntegration::plan( $this->ctx->getAuthority(), $this->ensureTitle( $a['title'] ),
-							$a['scope'], $a['allowPartial'] ?? false, $selectionLimit );
+						$previous = null;
+						$requesterPlan = $a['requesterPlan'] ?? !isset( $a['scope'] );
+						if ( $requesterPlan && isset( $a['continuationOrderId'] ) ) { throw new InvalidArgumentException( 'Choose one continuation source.' ); }
+						if ( !$requesterPlan && !isset( $a['scope'] ) ) { throw new InvalidArgumentException( 'Scope required for a new plan.' ); }
+						if ( isset( $a['continuationOrderId'] ) ) {
+							$old = $this->row( $a['continuationOrderId'] );
+							if ( !$old || (int)$old->uaio_actor !== $this->actor || (int)$old->uaio_owner !== $this->owner ||
+								$this->sync( $old )->uaio_state !== 'closed' ) {
+								throw new InvalidArgumentException( 'The previous RPL section must be permanently closed and belong to this account.' );
+							}
+							$results = json_decode( $old->uaio_results, true, 512, JSON_THROW_ON_ERROR );
+							if ( count( $results ) !== (int)$old->uaio_next ) { throw new RuntimeException( 'Previous order progress is uncertain.' ); }
+							$previous = [ 'order' => (int)$old->uaio_id, 'items' => json_decode( $old->uaio_plan, true, 512, JSON_THROW_ON_ERROR ), 'results' => $results ];
+						}
+						try { $selection = RplIntegration::plan( $this->ctx->getAuthority(), $this->ensureTitle( $a['title'] ),
+							$a['scope'] ?? '', $a['allowPartial'] ?? false, $selectionLimit, (int)$row->uaio_id,
+							$a['additionalRoots'] ?? [], $a['namespaceFilter'] ?? null, $a['categoryFilter'] ?? '', $previous,
+							$requesterPlan ? $this->owner : null, $this->owner ); }
+						catch ( \AEWI\RefreshPageLinks\BatchError $e ) { throw new InvalidArgumentException( wfMessage( $e->getMessage() )->text(), 0, $e ); }
 						if ( !$selection['items'] && $selection['limitExceeded'] ) {
 							return $this->statusView( $row ) + [ 'selectionLimit' => $selectionLimit,
 								'partialSelectionAvailable' => true, 'selectionComplete' => false,
+								'overallTotal' => $selection['total'] ?? null, 'overallRemaining' => $selection['remaining'] ?? null,
 								'reason' => 'Selection exceeds the requested limit. Ask the supervisor whether to submit a partial plan of that size; do not set allowPartial without consent.' ];
+						}
+						if ( !$selection['items'] && ( $selection['remaining'] ?? null ) === 0 ) {
+							return $this->statusView( $row ) + [ 'selectionComplete' => true, 'overallRemaining' => 0,
+								'reason' => 'The saved RPL overall plan has already been completed.' ];
 						}
 						$plan = $selection['items'];
 					} else {
@@ -546,10 +596,16 @@ final class OrderEngine {
 					$rv = $read->revisions[0] ?? null;
 					$source = $rv->slots->main->{'*'} ?? $rv->slots->main->content ?? null;
 					$result['revisionId'] = $rv->revid ?? null;
-					$result['status'] = ( $read->contentmodel ?? null ) === $model &&
+					$revisionMatches = ( $read->contentmodel ?? null ) === $model &&
 						( $rv->revid ?? null ) === ( $response->edit->newrevid ??
-							( !empty( $response->edit->nochange ) && $item['action'] === 'update' ? $item['baseRevisionId'] : null ) ) &&
-						self::sameSource( $model, $item['source'], $source ) ? 'confirmed' : 'unconfirmed';
+							( !empty( $response->edit->nochange ) && $item['action'] === 'update' ? $item['baseRevisionId'] : null ) );
+					$sourceMatches = $revisionMatches && self::sameSource( $model, $item['source'], $source );
+					if ( $revisionMatches && !$sourceMatches && $model === 'wikitext' && empty( $response->edit->nochange ) &&
+						$this->sameSignaturePst( $t, $item['source'], $source, $rv->timestamp ?? null ) ) {
+						$sourceMatches = true;
+						$result['nativePreSaveTransform'] = 'signature';
+					}
+					$result['status'] = $sourceMatches ? 'confirmed' : 'unconfirmed';
 					if ( $result['status'] !== 'confirmed' ) {
 						$result['reason'] = 'Native edit succeeded but readback differs from the approved change; inspect separately.';
 						$result['stage'] = 'readback';
@@ -597,6 +653,8 @@ final class OrderEngine {
 				$values['uaio_state'] = 'stopped';
 			} elseif ( $next === $claim['count'] ) {
 				$results = RefreshPageLinks::reconcile( $results, $this->ctx->getAuthority() );
+				RplIntegration::finish( $this->ctx->getAuthority(), (int)$row->uaio_id,
+					json_decode( $row->uaio_plan, true, 512, JSON_THROW_ON_ERROR ), $results );
 				$values['uaio_results'] = json_encode( $results, JSON_THROW_ON_ERROR );
 				$report = OrderLimits::report( $results );
 				$this->reviews->closeOrder( $this->owner, $this->actor, $row->uaio_task );

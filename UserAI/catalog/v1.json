@@ -1432,6 +1432,54 @@
       "descriptionDe": "Liest Parserwarnungen, Wartungskategorien und sichtbare Fehlermeldungen einer gespeicherten lesbaren Seite."
     },
     {
+      "name": "get-page-parser-profile",
+      "description": "Measure the native parser resource profile of a readable saved local page revision using a fresh parse without reading or updating the persistent page parser cache. Wikitext pages only. purpose=canonical (default), links-update (configured parser), legacy or parsoid (explicit parser comparison). Report actual parser, revision, native usage and limits, and bounded native function timing summary when available. Missing values are null, not zero; Lua metrics depend on engine and use. No arbitrary wikitext or page writes. Measurement itself consumes server resources. Other caches and current dependencies may affect timings; compare equivalent runs, not historical dependency snapshots.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "canonical",
+              "links-update",
+              "legacy",
+              "parsoid"
+            ],
+            "default": "canonical"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": false
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "get-page-parser-profile"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "MediaWiki",
+      "descriptionDe": "Misst native Parserlaufzeit, Ressourcenverbrauch und Grenzwerte einer gespeicherten lesbaren Seite mit frischem Parse. Wahlweise kanonisch, konfigurierter Links-Update-Parser, Legacy oder Parsoid. Fehlende Messwerte werden ausdrücklich ausgewiesen; keine Seitenänderungen."
+    },
+    {
       "name": "get-page-chart-data",
       "description": "Read the native Chart browser payload (including spec, axes and series data) from wiki-chart elements in a saved readable page parse, in document order. Zero-based offset and limit paginate charts; complete is true only when the entire page is returned with valid payloads. Missing, invalid or oversized payloads are explicit, not truncated. No raw HTML, SVG, browser execution, arbitrary wikitext or page writes. Parsing may refresh caches. The payload is renderer output, not proof of correct data or actual browser display; definition names are not guaranteed to be present. Use get-page-parser-errors for failed chart rendering.",
       "inputSchema": {
@@ -1484,7 +1532,7 @@
     },
     {
       "name": "get-jsonconfig-status",
-      "description": "Inspect effective JsonConfig Data namespace models and local or remote storage mode. Optional Data page title checks local existence and matching model. Set probe=true to resolve through native JsonConfig for a local model or public Wikimedia Commons only, possibly using the cache or making a remote request. Unresolved does not distinguish absent content from upstream failure. No credentials, arbitrary URLs, raw config, or writes.",
+      "description": "Inspect effective JsonConfig Data namespace models and local or remote storage mode. Optional Data page title checks local existence and matching model. Set probe=true to resolve through native JsonConfig for a local model or public Wikimedia Commons only, possibly using the cache or making a remote request. With includeData=true and probe=true, return original parsed JSON (rawData) and native validated data (data) before Lua conversion, all languages, only when authorized; both omitted if combined payload exceeds 200000 bytes. Cache freshness and Lua iteration order are not proven. Unresolved does not distinguish absent content from upstream failure. No credentials, arbitrary URLs, raw config, or writes.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1497,6 +1545,11 @@
           "probe": {
             "type": "boolean",
             "default": false
+          },
+          "includeData": {
+            "type": "boolean",
+            "default": false,
+            "description": "Requires title and probe=true. Return complete raw and processed JsonConfig data, or explicit refusal status."
           }
         },
         "required": [],
@@ -1520,7 +1573,7 @@
       ],
       "access": "read",
       "area": "MediaWiki",
-      "descriptionDe": "Prüft wirksame JsonConfig-Datenmodelle, lokale oder entfernte Speicherung, Seitenstatus und optional native Auflösung.",
+      "descriptionDe": "Prüft wirksame JsonConfig-Datenmodelle, lokale oder entfernte Speicherung, Seitenstatus, optional native Auflösung sowie ursprüngliche und aufbereitete Daten vor der Lua-Konvertierung.",
       "requiresExtension": "JsonConfig"
     },
     {
@@ -1852,7 +1905,7 @@
     },
     {
       "name": "get-category-members",
-      "description": "List direct native category members, optionally by group or namespace. Follow nextCursor unchanged until null. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "description": "List direct native category members, optionally by group or namespace. Accepts a fully qualified category title or a bare category name, including embedded project namespace prefixes. Follow nextCursor unchanged until null.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1962,13 +2015,19 @@
     },
     {
       "name": "get-revision",
-      "description": "Read the wikitext and metadata of a specific past wiki revision. UserAI 0.5 returns native wiki data; no legacy response compatibility.",
+      "description": "Read a specific revision. Default: unchanged main-slot response. Set includeSlots to inspect every content slot (including retired roles), role registration, model, size, origin revision and authorized source, without rendering. metadataOnly omits source. All-slot source is bounded to 500000 bytes; each slot reports contentStatus (ok, not-requested, hidden, unavailable, too-large).",
       "inputSchema": {
         "type": "object",
         "properties": {
           "revisionId": {
             "type": "integer",
             "minimum": 1
+          },
+          "includeSlots": {
+            "type": "boolean"
+          },
+          "metadataOnly": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -1994,7 +2053,7 @@
       ],
       "access": "read",
       "area": "MediaWiki",
-      "descriptionDe": "Liest eine zugängliche Seitenrevision anhand ihrer Revisionsnummer."
+      "descriptionDe": "Liest eine zugängliche Revision. Optional alle Inhalts-Slots einschließlich ehemaliger Rollen, Modell, Größe, Herkunftsrevision und berechtigtem Inhalt; ohne Rendering."
     },
     {
       "name": "compare-pages",
@@ -2703,6 +2762,45 @@
       "descriptionDe": "Liest das zentrale Auftragslogbuch einschließlich Beteiligter, Prüfungen, Fehlermeldungen, Vorgänge und Ablagestatus."
     },
     {
+      "name": "rpl-get-plan-status",
+      "description": "Read-only aggregate status of the RPL plan for an existing local source page, owned by the authenticated connection requester (own actor only if connection approval is disabled and no active connection exists). RPL 0.6.0 or later, uai-editor and RPL batch rights required. Reports the stored state, overall total, current section limit, next cursor, in-flight index, confirmed/pending/failed/changed/unknown counts, remaining, root deferral and whether requester-plan continuation is currently possible. No reservation, order, replay, refresh or mutation. State none means no plan for that owner; other accounts' plans are not queried. Snapshot may change during ongoing work. A result is not proof of downstream job completion. A continuation still requires the ordinary two approvals.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "pattern": "^[^|]+$"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "rpl-get-plan-status"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "editor",
+      "area": "RPL",
+      "requiresExtension": "RefreshPageLinks",
+      "descriptionDe": "Liest den gespeicherten RPL-Gesamtplan des bestätigten Auftraggebers mit Fortschritt, Ergebniszahlen, Restmenge und Fortsetzbarkeit. Keine Reservierung, Aktualisierung oder Auftragsvergabe."
+    },
+    {
       "name": "order-create",
       "description": "Submit a complete draft for supervisor approval. An open order is returned rather than creating a second. Read-only research needs no order. Show an approval link once; while the review is pending, remain in the active turn and poll the same order-status after intervals of at least 20 seconds. An open review is not a reason to require another chat prompt. Continue immediately when approved; honor rejection, expiry or stop.",
       "inputSchema": {
@@ -3032,7 +3130,7 @@
     },
     {
       "name": "order-submit-rpl",
-      "description": "After approval of the draft, submit the entire RPL scope as one separate maintenance order. RPL 0.4.0 selects current page, all same-namespace subpages, direct category members, or direct Class entries, with the current page last. Pass only title and scope, not member lists. Server fixes exact page/revision identities and presents the complete plan for writing approval. Up to 5000 pages including the current page; 4 MiB maintenance plan limit. Optional selectionLimit (1–5000, default 5000) sets a lower cap for this order. If the selection exceeds that cap the response remains in research, with partialSelectionAvailable=true; ask the supervisor whether to process selectionLimit related pages without the root. Only after explicit consent, resubmit with allowPartial=true and seek writing approval. No silent partial selection. Use order-run-package after approval. Root is not requested if any preceding member update was not confirmed. No content edits. Show approval link once; poll order-status at intervals of at least 20 seconds until approved or stopped.",
+      "description": "After approval of the draft, submit the entire RPL scope as one separate maintenance order. RPL 0.4.0 selects current page, all same-namespace subpages, direct category members, or direct Class entries, with the current page last. For a new selection pass title and scope, not member lists. Server fixes exact page/revision identities and presents the complete plan for writing approval. Up to 5000 pages including the current page; 4 MiB maintenance plan limit. Optional selectionLimit (1–5000, default 5000) sets a lower cap for this order. If the selection exceeds that cap the response remains in research, with partialSelectionAvailable=true; ask the supervisor whether to process selectionLimit related pages without the root. Only after explicit consent, resubmit with allowPartial=true and seek writing approval. No silent partial selection. Use order-run-package after approval. Root is not requested if any preceding member update was not confirmed. No content edits. Show approval link once; poll order-status at intervals of at least 20 seconds until approved or stopped. With RPL 0.6.0 the new dependencies and dependencies-recursive scopes and optional additionalRoots (dependency scopes), namespaceFilter and categoryFilter are available. The frozen overall plan deduplicates all pages. All source pages are last, after confirmation of preceding pages across sections. Each order remains capped at 5000; for a subsequent explicitly approved section use continuationOrderId from the most recent permanently closed order, with the same title and scope and no changed filters/roots, not a fresh selection. The overall total and remaining count are reported on overflow. RPL batch permission is required. Older RPL versions reject the new arguments. When the requester asks to finish their existing browser overall plan, pass just title and orderId (omit scope), or set requesterPlan=true; this uses the authenticated requester’s saved plan without changing ownership or reselecting processed pages. Do not mix with continuationOrderId.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3052,8 +3150,11 @@
               "current",
               "subpages",
               "category",
-              "class"
-            ]
+              "class",
+              "dependencies",
+              "dependencies-recursive"
+            ],
+            "description": "Required for a new selection; omit to continue the authenticated requester’s waiting overall plan for this page."
           },
           "allowPartial": {
             "type": "boolean",
@@ -3064,12 +3165,39 @@
             "minimum": 1,
             "maximum": 5000,
             "description": "Optional order-specific cap, default 5000. If exceeded, request explicit consent for a partial selection of this size without the root."
+          },
+          "additionalRoots": {
+            "type": "array",
+            "maxItems": 19,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          },
+          "namespaceFilter": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "categoryFilter": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "continuationOrderId": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "RPL 0.6.0: continue the frozen overall plan from the most recent permanently closed order. Same title and scope, no new roots or filters."
+          },
+          "requesterPlan": {
+            "type": "boolean",
+            "description": "Continue the authenticated requester’s waiting browser overall plan. Omit scope to infer it from that plan. No new roots or filters; ordinary draft and maintenance approvals still apply."
           }
         },
         "required": [
           "orderId",
-          "title",
-          "scope"
+          "title"
         ],
         "additionalProperties": false
       },
@@ -3092,7 +3220,7 @@
       ],
       "access": "editor",
       "area": "orders",
-      "descriptionDe": "RPL: Legt die aktuelle Seite, ihre Unterseiten oder direkte Kategorie-/Einordnungseinträge als Wartungsauftrag zur Freigabe vor. Bis zu 5000 Seiten; bei Überschreitung Entscheidung über Teilauftrag ohne Oberseite. Eine niedrigere auftragsbezogene Grenze ist konfigurierbar."
+      "descriptionDe": "RPL: Legt die aktuelle Seite, ihre Unterseiten oder direkte Kategorie-/Einordnungseinträge als Wartungsauftrag zur Freigabe vor. Bis zu 5000 Seiten; bei Überschreitung Entscheidung über Teilauftrag ohne Oberseite. Eine niedrigere auftragsbezogene Grenze ist konfigurierbar. Ab RPL 0.6.0: einbindende Seiten (optional weitere Abhängigkeitsebenen), mehrere Ausgangsseiten, Namensraum-/Kategoriefilter und Fortsetzung des gespeicherten Gesamtplans über continuationOrderId. Mit requesterPlan=true kann ein ausdrücklich beauftragter, begonnener Gesamtplan des Auftraggebers ohne erneute Auswahl fortgesetzt werden."
     },
     {
       "name": "order-run",
@@ -3329,8 +3457,37 @@
       "descriptionDe": "Nimmt einen gestoppten oder sicher fortsetzbaren angehaltenen Auftrag am nächsten unbearbeiteten Eintrag wieder auf; neue Freigabe, keine Wiederholung bereits protokollierter Vorgänge."
     },
     {
+      "name": "pprobe-get-configuration",
+      "description": "Read the effective ParserProbe 0.3.0+ category policy and function tracking categories using the same native services as Special:ParserProbe. Reports wiki or legacy configuration source, revision, validity, normalized explicit category allowances, allowed and default native tracking keys, and current system-message/category mappings. Invalid configuration is not permission to suppress categories. Read only; no parsing, writes or link refresh.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      },
+      "requiresExtension": "ParserProbe",
+      "calls": [
+        {
+          "transport": "action",
+          "operation": "native-tool",
+          "defaults": {
+            "toolname": "pprobe-get-configuration"
+          },
+          "inputParameter": "toolargs",
+          "response": "json-data"
+        }
+      ],
+      "access": "read",
+      "area": "ParserProbe",
+      "descriptionDe": "Liest die wirksame ParserProbe-Konfiguration wie Spezial:ParserProbe: Quelle, Revision, Gültigkeit, zugelassene Kategorien und Wartungsschlüssel, Standardwerte sowie aktuelle Funktionskategorien und Systemnachrichten. Rein lesend."
+    },
+    {
       "name": "pprobe-get-page-tests",
-      "description": "Read ParserProbe observations from a fresh native parse of an authorized saved local page revision, including source, rendered plain text, optional expected text, status and scoped category changes. Distinct unordered observations: identical probes may merge; rendered is not passed without an explicit expected value. Existing categories cannot establish that an individual probe triggered them. No arbitrary wikitext or page writes. Results bounded, complete=false on truncation. Requires ParserProbe 0.1.0-alpha.2 or newer.",
+      "description": "Read ParserProbe observations from a fresh native parse of an authorized saved local page revision, including source, rendered plain text, optional expected text, status and scoped category changes. Distinct unordered observations: identical probes may merge; rendered is not passed without an explicit expected value. Existing categories cannot establish that an individual probe triggered them. categoryObservationVersion 2 (ParserProbe 0.2.0+) distinguishes expected explicit categories and missing expectations from registered tracking categories; suppressedCategories shows actual removals. Version 1 lacks explicit category observations. purpose=links-update selects the configured link-update parser (read-only, not an update). finalCategoryNames lists up to 100 final parsed category DB keys (finalCategoriesComplete indicates truncation); pageLinksUpdated is the primary stored timestamp if the revision still matches. Neither proves a maintenance request ran. No arbitrary wikitext or page writes. Results bounded, complete=false on truncation. Requires ParserProbe 0.1.0-alpha.2 or newer.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3339,6 +3496,11 @@
             "minLength": 1,
             "maxLength": 255,
             "pattern": "^[^|]+$"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": ["canonical", "links-update"],
+            "description": "Default canonical; links-update uses the configured link-update parser without executing a link update."
           }
         },
         "required": [

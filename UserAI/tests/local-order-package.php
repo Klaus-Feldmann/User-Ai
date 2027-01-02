@@ -129,7 +129,7 @@ pkgApprove( $store, $p );
 $e->invoke( 'order-status', (object)[ 'orderId' => $id ] );
 $lb->commitPrimaryChanges( __METHOD__ );
 
-// A successful native edit with PST-changed content is not falsely confirmed.
+// Native signature PST is confirmed, but only with the exact native output.
 $r = $e->invoke( 'order-create', (object)[ 'draft' => 'Readback discrepancy fixture' ] );
 $id = $r['orderId']; pkgApprove( $store, $r );
 $r = $e->invoke( 'order-submit', (object)[ 'orderId' => $id, 'changes' => [
@@ -138,8 +138,16 @@ $r = $e->invoke( 'order-submit', (object)[ 'orderId' => $id, 'changes' => [
 ] ] );
 pkgApprove( $store, $r ); $lb->commitPrimaryChanges( __METHOD__ );
 $p = $e->invoke( 'order-run-package', (object)[ 'orderId' => $id, 'expectedNext' => 0, 'limit' => 100 ] );
-pkgcheck( $p['state'] === 'report' && $p['confirmedTotal'] === 1 && $p['exceptionTotal'] === 1 &&
-	$p['results'][0]['status'] === 'unconfirmed' && $p['results'][0]['stage'] === 'readback' &&
-	$p['results'][1]['status'] === 'confirmed', 'native successful but mismatched readback recorded and next page processed' );
+pkgcheck( $p['state'] === 'report' && $p['confirmedTotal'] === 2 && $p['exceptionTotal'] === 0 &&
+	$p['results'][0]['status'] === 'confirmed' && $p['results'][0]['nativePreSaveTransform'] === 'signature' &&
+	$p['results'][1]['status'] === 'confirmed', 'native signature readback confirmed and next page processed' );
 pkgApprove( $store, $p ); $e->invoke( 'order-status', (object)[ 'orderId' => $id ] );
 $lb->commitPrimaryChanges( __METHOD__ );
+
+$signatureCheck = $rc->getMethod( 'sameSignaturePst' );
+$pstTitle = \MediaWiki\Title\Title::newFromText( $prefix . 'pst' );
+$pstRead = $native->invoke( 'get-page', (object)[ 'title' => $prefix . 'pst' ] );
+$pstRv = $pstRead->revisions[0];
+$pstSource = $pstRv->slots->main->content ?? $pstRv->slots->main->{'*'};
+pkgcheck( !$signatureCheck->invoke( $e, $pstTitle, '~~~~', $pstSource . ' altered', $pstRv->timestamp ), 'signature PST rejects unrelated edit' );
+pkgcheck( !$signatureCheck->invoke( $e, $pstTitle, 'plain text', $pstSource, $pstRv->timestamp ), 'signature PST rejects non-signature input' );

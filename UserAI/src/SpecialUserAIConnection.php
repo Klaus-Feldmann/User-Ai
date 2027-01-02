@@ -69,7 +69,7 @@ final class SpecialUserAIConnection extends UnlistedSpecialPage {
 					? ConnectionStore::CLOSED : null,
 				default => null,
 			};
-			if ( $target === null || !$store->change( $row, $target ) ) {
+			if ( $target === null || !$store->change( $row, $target, $target === ConnectionStore::APPROVED ? time() + ConnectionStore::REQUEST_SECONDS : null ) ) {
 				$out->addWikiMsg( 'userai-connection-unavailable' );
 				return;
 			}

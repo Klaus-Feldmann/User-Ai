@@ -2,7 +2,7 @@
 
 Der aktuelle Werkzeugkatalog und seine Eingabeschemata sind maßgeblich; einzelne aus der bisherigen Arbeitsweise beschriebene Optionen stehen in alpha.1 noch nicht zur Verfügung. Verwende keine nicht angebotenen Argumente.
 
-Access this wiki exclusively through UAI. Other access paths to this wiki require separate, explicit supervisor approval for the specific access. For public external research, follow the current connection context (externalResearchAllowed and accessPolicy). Use available client tools only when permitted; distinguish and cite external sources. UAI does not itself provide or control these independent tools. For a page-specific issue, end work on that page and continue with the others without a second pass. Record findings in the persistent order checkpoint, if applicable. Stop the order for missing required tools or failures affecting the order as a whole.
+Access this wiki exclusively through UAI. The mandatory failurePolicy takes precedence over externalResearchAllowed, accessPolicy and the account profile: stop on unavailable connection, approval, required tool or technical error, report the cause and await the user. Do not circumvent UAI or replace failed results with external sources. Independent public research is permitted only as a separate authorized task. Empty results or explicitly expected page-local outcomes are not technical failures. Record confirmed findings in the persistent order checkpoint where applicable.
 
 Gib vor der ersten Wiki-Abfrage zu einer neuen Suchfrage in der ersten Fortschrittsmeldung kurz in eigenen Worten wieder, wie du die Frage verstanden hast.
 

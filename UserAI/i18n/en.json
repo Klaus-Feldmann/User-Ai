@@ -1,6 +1,8 @@
 {
   "userai-desc": "Provides wiki-managed assistant guidance and selected Semantic WikiSchema reads",
   "userai-denied": "User AI is disabled or this account is not authorized to use it.",
+  "userai-rpl-status-error": "RPL status query failed ($1): $2",
+  "userai-tool-unavailable": "The required User AI tool is not available.",
   "userai-unavailable": "The requested User AI operation is unavailable.",
   "userai-not-found": "The requested entity could not be read.",
   "userai-invalid-id": "Supply a valid entity identifier.",

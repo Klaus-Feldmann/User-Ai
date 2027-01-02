@@ -1,4 +1,18 @@
-# User AI 0.6.6
+# User AI 0.6.18
+
+Version 0.6.13 adds authorized, bounded raw and processed JsonConfig data to the existing status tool. See [UPDATE-0.6.13.md](UPDATE-0.6.13.md).
+
+Version 0.6.12 extends read-only ParserProbe diagnostics to the final category list and primary link-update timestamp. See [UPDATE-0.6.12.md](UPDATE-0.6.12.md).
+
+Version 0.6.11 identifies ParserProbe category observation versions and documents explicit category diagnostics. See [UPDATE-0.6.11.md](UPDATE-0.6.11.md).
+
+Version 0.6.10 reports RPL status permission and connection failures explicitly. See [UPDATE-0.6.10.md](UPDATE-0.6.10.md).
+
+Version 0.6.9 adds read-only `rpl-get-plan-status` for the confirmed requester’s existing RPL overall plan. See [UPDATE-0.6.9.md](UPDATE-0.6.9.md).
+
+Version 0.6.8 extends the read-only `get-revision` tool with optional all-slot inspection, including retired roles, without parsing. See [UPDATE-0.6.8.md](UPDATE-0.6.8.md).
+
+With RPL 0.6.0, ordinary maintenance orders can continue a requester-owned waiting overall plan without reselecting completed pages. See [UPDATE-0.6.7.md](UPDATE-0.6.7.md).
 
 Historical orders with a recorded draft but no creation timestamp can now be
 archived after all reviews are closed or confirmed. See [UPDATE-0.6.6.md](UPDATE-0.6.6.md).
@@ -131,12 +145,12 @@ Use `get-page-chart-data` to compare the actual renderer-provided chart specific
 
 ## External research policy (0.6.0-alpha.12)
 
-Public external research is permitted by default for a UAI wiki task, using
+Public external research is permitted by default for a separate authorized research task, using
 the AI client's own available tools. An administrator can set
 `$wgUserAIAllowExternalResearch = false;` in LocalSettings.php to instruct
 the assistant not to use external sources for this wiki work. The authenticated
 context exposes `externalResearchAllowed` and the matching `accessPolicy`.
-Wiki access itself remains exclusively through UAI unless explicitly approved.
+Wiki access remains exclusively through UAI. External research must never substitute for a failed UAI step.
 External sources must be distinguished and cited; private wiki information and
 credentials must not be sent to external services without authorization.
 
@@ -177,3 +191,31 @@ continue. Systemic failures and unresolved claims still stop. Resume of a
 durably recorded legacy acknowledged refresh is supported with fresh approval
 at the existing index. Later primary link timestamps are separate observations,
 not synthetic native hook confirmations. See [update 0.6.2](UPDATE-0.6.2.md).
+
+
+## Mandatory technical stop (0.6.14)
+
+Pair with UAI MCP 0.5.1. The authenticated context exposes failurePolicy;
+API failures carry machine-readable uaiStop information and public native
+diagnostics. The adapter persists a stop before requesting user input through
+MCP. Decline, cancellation, timeout, restart or a client without elicitation
+support do not release it. Only explicit user acknowledgement and a verified
+reconnection with a refreshed catalog permit subsequent work; the failed
+call is never replayed. A user may explicitly abandon the affected task.
+The server-side order checkpoint remains authoritative. Expected empty
+results, validation errors correctable within UAI and known page-local
+order outcomes are not transport failures.
+
+No new database table or LocalSettings entry. See UPDATE-0.6.14.md.
+
+UserAI 0.6.15 adds the read-only `pprobe-get-configuration` tool for ParserProbe
+0.3.0+. It reads the same effective policy and tracking-category mappings as
+Special:ParserProbe. See [update notes](UPDATE-0.6.15.md).
+
+### Connection approval (0.6.17)
+
+Pending requests have a ten-minute approval window and an additional ten-minute claim window after supervisor approval. Pair with MCP 0.5.2 to distinguish waiting from true failures. The active connection lifetime and proof checks are unchanged.
+
+### Parser resource profile (0.6.18)
+
+Use `get-page-parser-profile` for fresh native parser measurements of a saved wikitext revision: actual parser, CPU/wall time, expansion limits, Lua resource data where available and native top-function timings. Use the same purpose and comparable server conditions for before/after comparisons. See [update notes](UPDATE-0.6.18.md).

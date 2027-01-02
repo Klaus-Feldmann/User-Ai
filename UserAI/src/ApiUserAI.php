@@ -39,7 +39,7 @@ final class ApiUserAI extends ApiBase {
 		$authority = $this->getAuthority();
 		$id = $authority->getUser()->getId();
 		if ( !self::isAuthorized( $config, $authority ) ) {
-			$this->dieWithError( 'userai-denied', 'userai-denied' );
+			$this->dieWithError( 'userai-denied', 'userai-denied', AccessPolicy::stop( 'authorization' ) );
 		}
 
 		$params = $this->extractRequestParams();
@@ -49,17 +49,17 @@ final class ApiUserAI extends ApiBase {
 			return;
 		}
 		if ( !ConnectionGate::permits( $config, $authority, $this->getRequest() ) ) {
-			$this->dieWithError( 'userai-connection-required', 'userai-connection-required' );
+			$this->dieWithError( 'userai-connection-required', 'userai-connection-required', AccessPolicy::stop( 'approval-required' ) );
 		}
 		if ( in_array( $params['operation'], [ 'order-review-create', 'order-review-status', 'order-review-stop', 'next-order-number', 'clear-reviewed-report', 'save-progress' ], true ) ) {
-			$this->dieWithError( 'userai-denied', 'userai-denied' );
+			$this->dieWithError( 'userai-denied', 'userai-denied', AccessPolicy::stop( 'authorization' ) );
 		}
 		$hasSws = ExtensionRegistry::getInstance()->isLoaded( 'SemanticWikiSchema' );
 		$needsGroup = in_array( $params['operation'], [ 'context', 'catalog', 'order-tool' ], true ) ||
-			( $params['operation'] === 'native-tool' && in_array( $params['toolname'] ?? '', [ 'get-order-log', 'sws-get-upgrade-status' ], true ) );
+			( $params['operation'] === 'native-tool' && in_array( $params['toolname'] ?? '', [ 'get-order-log', 'sws-get-upgrade-status', 'rpl-get-plan-status' ], true ) );
 		$canManage = $needsGroup && OrderAccess::allowed( $authority );
-		if ( !$canManage && ( $params['operation'] === 'order-tool' || ( $params['operation'] === 'native-tool' && in_array( $params['toolname'] ?? '', [ 'get-order-log', 'sws-get-upgrade-status' ], true ) ) ) ) {
-			$this->dieWithError( 'userai-editor-required', 'userai-editor-required' );
+		if ( !$canManage && ( $params['operation'] === 'order-tool' || ( $params['operation'] === 'native-tool' && in_array( $params['toolname'] ?? '', [ 'get-order-log', 'sws-get-upgrade-status', 'rpl-get-plan-status' ], true ) ) ) ) {
+			$this->dieWithError( 'userai-editor-required', 'userai-editor-required', AccessPolicy::stop( 'authorization' ) );
 		}
 		switch ( $params['operation'] ) {
 			case 'order-review-create':
@@ -74,7 +74,7 @@ final class ApiUserAI extends ApiBase {
 				if ( !$this->getRequest()->wasPosted() || !$connection ||
 					(int)$connection->uaic_state !== ConnectionStore::ACTIVE
 				) {
-					$this->dieWithError( 'userai-connection-required', 'userai-connection-required' );
+					$this->dieWithError( 'userai-connection-required', 'userai-connection-required', AccessPolicy::stop( 'approval-required' ) );
 				}
 				if ( $params['operation'] === 'next-order-number' ) {
 					$reply = [ 'version' => self::VERSION, 'number' => ConnectionGate::store()->nextOrderNumber(),
@@ -125,6 +125,7 @@ final class ApiUserAI extends ApiBase {
 						'name' => $t->name, 'readOnly' => $t->annotations->readOnlyHint ?? false
 					], json_decode( ToolCatalog::read( $hasSws, $canManage ), false, 512, JSON_THROW_ON_ERROR )->tools ),
 					'accessPolicy' => AccessPolicy::forExternalResearch( $externalResearchAllowed ),
+					'failurePolicy' => AccessPolicy::stopPolicy(),
 					'externalResearchAllowed' => $externalResearchAllowed,
 					'sourcePolicy' => $config->get( 'UserAISourcePolicy' ) ??
 						'Combine wiki full-text search, categories and structured data as appropriate. Cite the wiki pages or entities used. Verify known candidates directly when indexes may lag.',
@@ -149,19 +150,33 @@ final class ApiUserAI extends ApiBase {
 						foreach ( $definitions as $candidate ) {
 							if ( $candidate->name === $name && ( $candidate->calls[0]->operation ?? '' ) === 'order-tool' ) { $definition = $candidate; break; }
 						}
-						if ( !$definition ) { throw new \InvalidArgumentException( 'Unknown order tool.' ); }
+						if ( !$definition ) { throw new ToolUnavailable(); }
 						NativeTools::validate( $definition->inputSchema, $args );
 						$data = ( new OrderEngine( $this->getContext() ) )->invoke( $name, $args );
+						if ( in_array( $name, [ 'order-run', 'order-run-package', 'refresh-page-links' ], true ) &&
+							is_array( $data ) ) {
+							$last = !empty( $data['results'] ) ? end( $data['results'] ) : null;
+							if ( in_array( $data['state'] ?? '', [ 'halted', 'stop-requested' ], true ) ||
+								( is_array( $last ) && !OrderOutcome::continuable( $last ) ) ) {
+								$data += AccessPolicy::stop( 'order-paused' );
+							}
+						}
 					}
+				} catch ( ToolUnavailable $e ) {
+					$this->dieWithError( 'userai-tool-unavailable', 'userai-tool-unavailable', AccessPolicy::stop( 'tool-unavailable' ) );
 				} catch ( \InvalidArgumentException | \JsonException $e ) {
 					$this->dieWithError( [ 'userai-badparams', $e->getMessage() ], 'badparams' );
-				} catch ( NativeApiFailure $e ) {
-					if ( $params['operation'] === 'native-tool' && in_array( $name, [ 'get-page', 'search-page', 'list-maintenance-pages', 'get-page-script-errors', 'get-page-parser-errors', 'get-page-chart-data', 'pprobe-get-page-tests', 'get-jsonconfig-status', 'wbb-get-wikidata-status', 'sws-get-data-view' ], true ) ) {
-						$this->dieWithError( 'userai-native-error', 'userai-native-error', [ 'mediaWikiDiagnostics' => $e->diagnostics ] );
+				} catch ( RplStatusFailure $e ) {
+					if ( $params['operation'] === 'native-tool' && $name === 'rpl-get-plan-status' ) {
+						$this->dieWithError( [ 'userai-rpl-status-error', $e->reason, $e->getMessage() ],
+							'userai-rpl-status-error', AccessPolicy::stop( 'technical-failure' ) );
 					}
-					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
+				} catch ( NativeApiFailure $e ) {
+					$this->dieWithError( 'userai-native-error', 'userai-native-error',
+						AccessPolicy::stop( 'native-error' ) + [ 'mediaWikiDiagnostics' => $e->diagnostics ] );
 				} catch ( \RuntimeException ) {
-					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
 				}
 				$reply = [ 'version' => self::VERSION, 'data' => json_encode( $data, JSON_THROW_ON_ERROR ) ];
 				break;
@@ -174,7 +189,7 @@ final class ApiUserAI extends ApiBase {
 				} catch ( InvalidArgumentException $exception ) {
 					$this->dieWithError( [ 'apierror-badparams', $exception->getMessage() ], 'badparams' );
 				} catch ( \RuntimeException ) {
-					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
 				}
 				$reply = [ 'version' => self::VERSION, 'data' => json_encode( $data, JSON_THROW_ON_ERROR ) ];
 				break;
@@ -184,7 +199,7 @@ final class ApiUserAI extends ApiBase {
 			case 'profile-template':
 				$text = file_get_contents( dirname( __DIR__ ) . '/help/profile.wikitext' );
 				if ( $text === false ) {
-					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
 				}
 				$reply = [ 'version' => self::VERSION, 'text' => $text ];
 				break;
@@ -192,13 +207,13 @@ final class ApiUserAI extends ApiBase {
 				$topic = $params['topic'];
 				$text = file_get_contents( dirname( __DIR__ ) . '/help/' . $topic . '.md' );
 				if ( $text === false ) {
-					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
 				}
 				$reply = [ 'topic' => $topic, 'text' => $text, 'version' => self::VERSION ];
 				break;
 			case 'page-subjects':
 				if ( !$hasSws || !isset( $params['pageid'] ) ) {
-					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
 				}
 				$presenter = new RestGetPageSubjectsPresenter();
 				SWSExtension::getInstance()->newGetPageSubjectsQuery( $presenter, $authority )->execute( $params['pageid'] );
@@ -206,7 +221,7 @@ final class ApiUserAI extends ApiBase {
 				break;
 			case 'classifications':
 				if ( !$hasSws || !ClassificationReader::available() ) {
-					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
 				}
 				try {
 					$data = ( new ClassificationReader() )->read( $authority, $params );
@@ -220,7 +235,7 @@ final class ApiUserAI extends ApiBase {
 				break;
 			case 'page-entity-presence':
 				if ( !$hasSws ) {
-					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
 				}
 				$reply = [
 					'version' => self::VERSION,
@@ -230,7 +245,7 @@ final class ApiUserAI extends ApiBase {
 			case 'schemas':
 			case 'schema':
 				if ( !$hasSws ) {
-					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
 				}
 				$data = $params['operation'] === 'schemas'
 					? $this->listSchemas( $params['cursor'] ?? '' )
@@ -239,7 +254,7 @@ final class ApiUserAI extends ApiBase {
 				break;
 			case 'backend-capabilities':
 				if ( !$hasSws ) {
-					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
 				}
 				$reply = [
 					'version' => self::VERSION,
@@ -249,7 +264,7 @@ final class ApiUserAI extends ApiBase {
 				break;
 			case 'query-entities':
 				if ( !$hasSws ) {
-					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
 				}
 				$reply = [
 					'version' => self::VERSION,
@@ -258,14 +273,14 @@ final class ApiUserAI extends ApiBase {
 				break;
 			case 'subject':
 				if ( !$hasSws ) {
-					$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+					$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
 				}
 				$reply = $this->readSubject( $params['id'] ?? '' );
 				break;
 		}
 
 		if ( !$this->getResult()->addValue( null, $this->getModuleName(), $reply ) ) {
-			$this->dieWithError( 'userai-unavailable', 'userai-unavailable' );
+			$this->dieWithError( 'userai-unavailable', 'userai-unavailable', AccessPolicy::stop( 'technical-failure' ) );
 		}
 	}
 
@@ -273,7 +288,7 @@ final class ApiUserAI extends ApiBase {
 		$request = $this->getRequest();
 		$connection = ConnectionGate::fromRequest( $this->getConfig(), $this->getAuthority(), $request );
 		if ( !$request->wasPosted() || !$connection || (int)$connection->uaic_state !== ConnectionStore::ACTIVE ) {
-			$this->dieWithError( 'userai-connection-required', 'userai-connection-required' );
+			$this->dieWithError( 'userai-connection-required', 'userai-connection-required', AccessPolicy::stop( 'approval-required' ) );
 		}
 		$id = $params['id'] ?? '';
 		$owner = (int)$connection->uaic_owner;
@@ -335,7 +350,7 @@ final class ApiUserAI extends ApiBase {
 		$owner = ConnectionGate::owner( $config, $actor );
 		$identity = ConnectionGate::oauthIdentity( $request );
 		if ( !$request->wasPosted() || !$config->get( 'UserAIRequireConnectionApproval' ) || $owner === null || $identity === null ) {
-			$this->dieWithError( 'userai-denied', 'userai-denied' );
+			$this->dieWithError( 'userai-denied', 'userai-denied', AccessPolicy::stop( 'authorization' ) );
 		}
 		if ( $operation === 'connection-identity' ) {
 			return [ 'version' => self::VERSION, 'actorId' => $actor ];
@@ -375,7 +390,7 @@ final class ApiUserAI extends ApiBase {
 		}
 		return match ( $state ) {
 			ConnectionStore::ACTIVE => [ 'version' => self::VERSION, 'status' => 'active', 'expiresAt' => (int)$connection->uaic_expires ],
-			ConnectionStore::PENDING => [ 'version' => self::VERSION, 'status' => 'pending' ],
+			ConnectionStore::PENDING => [ 'version' => self::VERSION, 'status' => 'pending', 'expiresAt' => (int)$connection->uaic_expires ],
 			default => [ 'version' => self::VERSION, 'status' => 'closed' ],
 		};
 	}

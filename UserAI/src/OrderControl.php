@@ -217,6 +217,9 @@ final class OrderControl {
 			}
 			$plan = json_decode( $row->uaio_plan, true, 512, JSON_THROW_ON_ERROR );
 			$results = json_decode( $row->uaio_results, true, 512, JSON_THROW_ON_ERROR );
+			if ( isset( $plan[0]['rplPlan'] ) && ( $actor !== (int)$row->uaio_actor || $owner !== (int)$row->uaio_owner ) ) {
+				throw new \RuntimeException( 'A reserved RPL section must resume with the original authenticated accounts; close it first to release the remaining plan.' );
+			}
 			if ( $authority !== null ) {
 				$results = RefreshPageLinks::reconcile( $results, $authority );
 			}
@@ -250,6 +253,7 @@ final class OrderControl {
 		$review = $this->reviews->find( $row->uaio_review, true, true );
 		$state = self::effectiveState( $row, $review, time() );
 		if ( $state !== $row->uaio_state ) {
+			if ( $state === 'closed' ) { RplIntegration::releaseClosed( $row ); }
 			if ( self::terminal( $state ) ) {
 				$this->reviews->closeOrder( (int)$row->uaio_owner, (int)$row->uaio_actor, $row->uaio_task );
 				$this->clearProgress( $row );
@@ -294,6 +298,7 @@ final class OrderControl {
 				$this->reviews->stop( $review );
 			}
 			$this->reviews->closeOrder( (int)$row->uaio_owner, (int)$row->uaio_actor, $row->uaio_task );
+			RplIntegration::releaseClosed( $row );
 			$this->setState( $row, 'closed' );
 			$this->clearProgress( $row );
 			OrderEvents::record( $this->db, $row->uaio_task, $performer, 'close' );

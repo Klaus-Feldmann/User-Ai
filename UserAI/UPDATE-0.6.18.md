@@ -1,0 +1,9 @@
+# UserAI 0.6.18 – Native parser resource profile
+
+- Added read-only `get-page-parser-profile` with required `title` and optional `purpose`: `canonical` (default), `links-update` (configured parser), `legacy` or `parsoid` (explicit comparison). Returns actual and requested parser, saved revision, measurement time and native numeric resource measurements. Only wikitext pages are supported.
+- Reports CPU/wall time in seconds, preprocessor nodes, revision size, expanded include and argument bytes, depth, expensive function count, unstrip depth/size, and Lua time/memory where provided. LuaSandbox peak memory and LuaStandalone virtual/estimated memory are distinct. Missing native values are null, not zero. Percentages use only native reported limits.
+- Native top-function timing lines are bounded to 10 and 1024 bytes each; native time column is milliseconds. The summary is not exhaustive and costs can overlap. No Lua logs, raw HTML or arbitrary wikitext input.
+- Forces a fresh parse without reading/writing the persistent page parser cache or triggering a links update. Other caches and current dependencies can affect measurements; the revision is the page revision, not a historical snapshot of every dependency. Compare equivalent parser modes and repeat measurements. Missing metrics or a successful parse do not establish absence of errors.
+- Tested against an isolated MW 1.47 wiki with both parsers, configured Parsoid links-update, actual transclusion, native size/limit comparison, absent values, invalid input and unsupported content models. The fixture LuaStandalone engine does not expose Lua resource usage on this platform; normalization of native Lua data is tested separately.
+
+No SQL migration, LocalSettings change or MCP update. Replace UserAI, restart long-running PHP processes and reload the MCP client tool catalog. Existing connection and approval rules remain unchanged.

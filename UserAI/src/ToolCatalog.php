@@ -47,6 +47,8 @@ final class ToolCatalog {
 			$catalog->tools,
 			static fn ( object $tool ): bool => ( $canManage || $includeInactive || $tool->access !== 'editor' ) && ( $hasSws || !( $tool->requiresSws ?? false ) ) &&
 				( $tool->name !== 'order-submit-rpl' || RplIntegration::available() ) &&
+				( $tool->name !== 'rpl-get-plan-status' || RplIntegration::statusAvailable() ) &&
+				( $tool->name !== 'pprobe-get-configuration' || ParserProbeConfigurationReader::available() ) &&
 				( $tool->name !== 'pprobe-get-page-tests' || class_exists( \MediaWiki\Extension\ParserProbe\ProbeResults::class ) ) &&
 				( !isset( $tool->requiresExtension ) || \MediaWiki\Registration\ExtensionRegistry::getInstance()->isLoaded( $tool->requiresExtension ) ) &&
 				( !isset( $tool->requiresApiModule ) || array_key_exists( $tool->requiresApiModule,
@@ -57,6 +59,15 @@ final class ToolCatalog {
 				( !isset( $tool->requiresBackend ) || ( $hasSws && self::backendConfigured( $tool->requiresBackend ) ) ) &&
 				self::configureMaintenanceReport( $tool )
 		) );
+		// New RPL family scopes are offered only by a compatible installed RPL.
+		if ( method_exists( \AEWI\RefreshPageLinks\Selection::class, 'familyScope' ) ) {
+			foreach ( $catalog->tools as $tool ) {
+				if ( $tool->name === 'order-submit-rpl' ) {
+					array_push( $tool->inputSchema->properties->scope->enum, 'family-dependencies', 'family-dependencies-recursive' );
+					$tool->description .= ' With RPL 0.6.3, family-dependencies and family-dependencies-recursive select the current page, existing subpages and their recorded reverse dependencies (optional further levels). All source revisions are frozen; dependents first, subpages next, primary source last. Filters apply to dependents only.';
+				}
+			}
+		}
 		if ( !method_exists( \AEWI\SWS\Application\Queries\GetSchemaTable\SchemaTableOptions::class, 'setColumnFilters' ) ) {
 			foreach ( $catalog->tools as $tool ) {
 				if ( $tool->name === 'sws-read-table' ) {

@@ -119,6 +119,8 @@ function requireActionSuccess(result) {
 	if (failure) {
 		const error = new Error(failure.info ?? failure.text ?? failure.code ?? 'MediaWiki request failed');
 		error.code = failure.code;
+		error.diagnostics = failure.data?.mediaWikiDiagnostics ?? failure.mediaWikiDiagnostics;
+		if (failure.data?.uaiStop?.required === true) error.stopReason = failure.data.uaiStop.reason;
 		throw error;
 	}
 }

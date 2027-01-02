@@ -1,4 +1,4 @@
-# User AI 0.6.6
+# User AI 0.6.18
 
 User AI (UAI) connects an AI assistant to an assigned MediaWiki account. The wiki owns the tool catalogue, access policy, order approvals, execution state and results. The separate MCP adapter discovers and forwards the authenticated catalogue; it does not duplicate wiki business logic.
 
@@ -6,8 +6,8 @@ User AI (UAI) connects an AI assistant to an assigned MediaWiki account. The wik
 
 ## Components and requirements
 
-- **UserAI 0.6.6**: MediaWiki 1.47+, OAuth extension, MySQL/MariaDB. SWS, WikiBaseBridge, Class, ParserProbe and RefreshPageLinks are optional. The UAI installer SQL is not qualified for a fresh SQLite or PostgreSQL installation.
-- **MCP adapter 0.5.0**: Node.js 22+, npm. The supplied macOS installer uses Python 3.8+ and a Codex stdio connector. The two components have independent version numbers.
+- **UserAI 0.6.18**: MediaWiki 1.47+, OAuth extension, MySQL/MariaDB. SWS, WikiBaseBridge, Class, ParserProbe and RefreshPageLinks are optional. The UAI installer SQL is not qualified for a fresh SQLite or PostgreSQL installation.
+- **MCP adapter 0.5.2**: Node.js 22+, npm. The supplied macOS installer uses Python 3.8+ and a Codex stdio connector. The two components have independent version numbers.
 - [Tool overview](UserAI/TOOLS.md), [native catalogue](UserAI/catalog/v1.json), [assistant help](UserAI/help/overview.md).
 
 Authenticated readers can inspect wiki pages, search, categories and available structured data. Assigned editors in `uai-editor` can prepare wiki orders including revision-bound page changes and supported SWS schema operations. An authorized approval in the wiki is required for actual writes. Tools depend on the installed extensions and account permissions. SWS entity writes through the newer order engine are not part of this release.
@@ -21,6 +21,15 @@ Authenticated readers can inspect wiki pages, search, categories and available s
 - Native authorization remains required. For RPL grant the intended editor group `refreshpagelinks` and applicable native rights; allow the OAuth `editpage` grant for intended write/maintenance operations. No automatic right expansion.
 
 The diagnostic `sws-get-upgrade-status` helps editors prepare and verify SWS/WBB migrations. It reads versions, relevant tables and queues, and obsolete schema options. It does not execute maintenance commands.
+
+## New since 0.6.6
+
+- **Connection and error handling:** a normal pending approval is not an error. The request and post-approval claim each have a separate 600-second window. The adapter persists genuine failures, requests a user response and requires a verified connection before resuming; no automatic replay or substitute wiki access.
+- **Maintenance:** optional RPL 0.6.0+ aggregate-plan continuation and read-only state/permission diagnostics; with RPL 0.6.3+ family and recursive reverse-dependency selection. Source-last and revision-bound approval safeguards remain.
+- **Native diagnostics:** all readable revision slots (including retired roles); ParserProbe expected/suppressed/final categories, actual link-update parser and configuration (PP 0.3.0+); bounded raw/processed JsonConfig values, including the existing anonymous Commons allowlist; fresh parser resource profiles with native limits and top-function timings.
+- **Edit verification:** native MediaWiki signature expansion is verified against the complete saved source; other mismatches remain unconfirmed.
+
+The dynamic catalogue exposes only installed compatible tools. Missing metrics are not inferred. UAI/MCP enforce their own access paths; independent client tools cannot be technically disabled by UAI.
 
 ## First installation
 
@@ -46,13 +55,13 @@ The diagnostic `sws-get-upgrade-status` helps editors prepare and verify SWS/WBB
 
 Do not uninstall the wiki database tables. Follow [the upgrade instructions](UPDATE.md) for a clean software installation with preservation of existing data, including the previous public 0.3.4-beta release. The old local server and its order files stay as a backup; the new adapter does not use or import their executable logic.
 
-For 0.6.0 through 0.6.5, replace the extension directory, rebuild localization and restart persistent PHP/job processes and the AI client. No additional UAI database migration or adapter update is needed. The MCP adapter remains 0.5.0. The previously tested alpha.14 schema/transport is also compatible; see the upgrade guide.
+For existing 0.6.x installations, replace the extension directory, rebuild localization and restart persistent PHP/job processes. Update the installed adapter to 0.5.2 using the bundled server/update.sh while the AI client is stopped, then restart and reconnect. No additional UAI schema migration or new mandatory configuration keys since 0.6.6. See the [upgrade guide](UPDATE.md) for exact steps, optional RPL permissions and older versions.
 
 ## Verification and limitations
 
 Typical workflow: connect as an assigned account; inspect the installed tool list; for a small test order approve the draft and concrete plan in the wiki, then check the saved revision and confirm the completion report.
 
-The release is based on the UAI installation used at AufEinWort (MediaWiki 1.47/MariaDB). The actual public 0.3.4-beta SQL/data path to 0.6.0, repeated upgrade and first installation were tested on disposable MariaDB 13.1.2 with native MediaWiki installer/updater. The older extension's pre-release MediaWiki version constraint required a test-only manifest correction for MediaWiki 1.47.0; its old PHP and SQL code remained unchanged. Installer tests used synthetic connection settings and actual npm installation/stdio initialization; no live account or credentials were transferred. See [release notes](RELEASE-NOTES.md). On 28 December 2026 AufEinWort used UAI 0.6.6 with WBB 1.0.0, SWS 1.0.5, Class 0.3.0, ParserProbe 0.1.0-beta and RPL 0.5.0. Selected actual maintenance orders, archive controls and read tools were exercised; full new end-to-end migration/adapter qualification was not repeated for each patch.
+The release is based on the UAI installation used at AufEinWort (MediaWiki 1.47/MariaDB). The actual public 0.3.4-beta SQL/data path to 0.6.0, repeated upgrade and first installation were tested on disposable MariaDB 13.1.2 with native MediaWiki installer/updater. The older extension's pre-release MediaWiki version constraint required a test-only manifest correction for MediaWiki 1.47.0; its old PHP and SQL code remained unchanged. Installer tests used synthetic connection settings and actual npm installation/stdio initialization; no live account or credentials were transferred. See [release notes](RELEASE-NOTES.md). On 28 December 2026 AufEinWort used UAI 0.6.6 with WBB 1.0.0, SWS 1.0.5, Class 0.3.0, ParserProbe 0.1.0-beta and RPL 0.5.0. Selected actual maintenance orders, archive controls and read tools were exercised. The 0.6.18/0.5.2 pair was exercised on AufEinWort, including a new approved connection after restart and native parser profiles on real pages. Isolated tests cover the added readers and approval/stop logic; full end-to-end migration/adapter qualification was not repeated for every patch.
 
 ## License
 

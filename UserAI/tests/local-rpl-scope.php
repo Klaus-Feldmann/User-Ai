@@ -17,12 +17,15 @@ $db = $services->getConnectionProvider()->getPrimaryDatabase();
 $lb = $services->getDBLoadBalancerFactory();
 if ( $db->getDBname() !== 'uai_refresh_fixture' ) { throw new RuntimeException( 'Wrong fixture DB' ); }
 $ctx = new \MediaWiki\Context\DerivativeContext( \MediaWiki\Context\RequestContext::getMain() );
-$ctx->setUser( \MediaWiki\User\User::newFromName( 'Admin' ) );
+$owner = \MediaWiki\User\User::newFromName( 'Admin' )->getId();
+$actual = \MediaWiki\User\User::newFromName( 'RPLRegression' . random_int( 100000, 999999 ) );
+$actual->addToDatabase();
+$ctx->setUser( $actual );
+$services->getUserGroupManager()->addUserToGroup( $actual, 'sysop' );
 $services->getUserGroupManager()->addUserToGroup( $ctx->getUser(), 'uai-editor' );
 $ctx->setRequest( new \MediaWiki\Request\DerivativeRequest( $ctx->getRequest(), [], true ) );
 $native = new NativeTools( $ctx );
-$actor = random_int( 1000000, 9000000 );
-$owner = $actor + 1;
+$actor = $actual->getId();
 $store = new OrderReviewStore( $db );
 $connectionStore = new ConnectionStore( $db );
 $connection = $connectionStore->create( $owner, $actor, [

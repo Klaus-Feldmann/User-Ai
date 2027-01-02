@@ -1,6 +1,8 @@
 {
   "userai-desc": "Stellt im Wiki gepflegte Assistentenhinweise und ausgewählte Lesezugriffe auf Semantic WikiSchema bereit",
   "userai-denied": "User AI ist deaktiviert oder für dieses Konto nicht freigegeben.",
+  "userai-rpl-status-error": "RPL-Statusabfrage fehlgeschlagen ($1): $2",
+  "userai-tool-unavailable": "Das benötigte User-AI-Werkzeug ist nicht verfügbar.",
   "userai-unavailable": "Der gewünschte Aufruf von User AI ist nicht verfügbar.",
   "userai-not-found": "Die gewünschte Entität konnte nicht gelesen werden.",
   "userai-invalid-id": "Gib eine gültige Entitätskennung an.",

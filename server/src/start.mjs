@@ -6,6 +6,7 @@ import { connectToWiki, createSessionServer } from './server.mjs';
 import { BrowserLoginRequiredError, login, oauthConfig, storeToken, tokenProvider } from './oauth.mjs';
 import { describeIdentityFailure } from './login-diagnostics.mjs';
 import { handshake, supervisorApprovalCache, supervisorSession } from './supervisor.mjs';
+import { fileStopStore, stopError } from './stop-state.mjs';
 
 function transportFor(actionUrl, restUrl, getToken, proof) {
 	return mediaWikiTransport({
@@ -80,10 +81,13 @@ async function main() {
 		const transport = (proof) => transportFor(actionUrl, restUrl, tokenProvider(config), proof);
 		const session = supervisorSession({ wikiUrl: actionUrl, actionFor: (proof) => transport(proof).action,
 			approvalCache: supervisorApprovalCache(config.tokenPath + '.approval') });
-		let currentProof;
-		return createSessionServer({
+				return createSessionServer({
 			wiki,
-			verifyConnection: () => session.isActive(),
+			stopStore: fileStopStore(config.tokenPath + '.stop'),
+			verifyConnection: async () => {
+				if (await session.isActive()) return true;
+				throw stopError(session.failureReason());
+			},
 			reconnect: async (options) => {
 				try {
 					let result;
@@ -97,19 +101,14 @@ async function main() {
 						result = await session.connect({ ...options, fresh: true });
 					}
 					if (result.status !== 'active') {
-						currentProof = undefined;
 						return result;
 					}
 					const status = { status: 'active', approval: result.approval, expiresAt: result.expiresAt };
-					if (result.proof === currentProof) return status;
 					const client = createUaiClient({ ...transport(result.proof), allowWrites: allowPageWrites });
 					const { definitions, context } = await connectToWiki(client, { expectedActorId: config.expectedActorId, allowWrites: allowPageWrites });
-					currentProof = result.proof;
 					return { ...status, definitions, context };
 				} catch (error) {
-					currentProof = undefined;
-					if (error.loginDialog || error instanceof BrowserLoginRequiredError) throw error;
-					throw new Error('Die UAI-Verbindung konnte nicht geprüft werden. Prüfe Wiki, Kontozuordnung und UAI-Version.');
+					throw error; // The central stop gate classifies safe diagnostic fields.
 				}
 			},
 		});

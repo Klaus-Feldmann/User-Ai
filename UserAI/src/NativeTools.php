@@ -95,6 +95,21 @@ final class NativeTools {
 		return $t;
 	}
 
+	private function categoryTitle( string $name ): Title {
+		$t = Title::newFromText( $name, NS_CATEGORY );
+		if ( $t && $t->getNamespace() !== NS_CATEGORY ) {
+			$t = Title::makeTitleSafe( NS_CATEGORY, $name );
+		}
+		if ( !$t || $t->getNamespace() !== NS_CATEGORY || $t->isExternal() ||
+			$t->hasFragment() || str_contains( $name, '|' ) || str_contains( $name, '#' ) ) {
+			throw new InvalidArgumentException( 'A single local category title is required.' );
+		}
+		if ( !$this->context->getAuthority()->authorizeRead( 'read', $t ) ) {
+			throw new RuntimeException( 'Category is not readable.' );
+		}
+		return $t;
+	}
+
 	private function pages( object $r ): array {
 		return array_values( (array)( $r->query->pages ?? [] ) );
 	}
@@ -264,7 +279,42 @@ final class NativeTools {
 	}
 
 	/** Read merge-safe ParserProbe metadata from the exact authorized saved revision. */
-	private function pageProbeTests( string $name ): array|object {
+	/** Fresh profile of the same authorized saved revision used by native readers. */
+	private function pageParserProfile( string $name, string $purpose = 'canonical' ): array|object {
+		$page = $this->currentPageByTitle( $name, 'ids|timestamp|contentmodel' );
+		if ( $page->status !== 'ok' ) { return $page; }
+		$revisionId = (int)( $page->revisions[0]->revid ?? 0 );
+		$services = MediaWikiServices::getInstance();
+		$revision = $services->getRevisionStore()->getRevisionById( $revisionId );
+		if ( !$revision || $revision->getPageId() !== (int)$page->pageid ||
+			!$revision->userCan( \MediaWiki\Revision\RevisionRecord::DELETED_TEXT, $this->context->getAuthority() ) ) {
+			return (object)[ 'status' => 'not-readable' ];
+		}
+		$model = $revision->getSlot( 'main' )->getModel();
+		if ( $model !== 'wikitext' ) {
+			return (object)[ 'status' => 'unsupported-content-model', 'contentModel' => $model,
+				'title' => $page->title, 'revisionId' => $revisionId ];
+		}
+		$wikiPage = $services->getWikiPageFactory()->newFromID( (int)$page->pageid );
+		if ( !$wikiPage ) { return (object)[ 'status' => 'unavailable' ]; }
+		$options = $wikiPage->makeParserOptions( 'canonical' );
+		if ( $purpose === 'links-update' ) { $options->setUseParsoidForLinksUpdate(); }
+		if ( $purpose === 'legacy' || $purpose === 'parsoid' ) { $options->setUseParsoid( $purpose === 'parsoid' ); }
+		$status = $services->getParserOutputAccess()->getParserOutput( $wikiPage, $options, $revision,
+			[ \MediaWiki\Page\ParserOutputAccess::OPT_NO_CACHE => true ] );
+		if ( !$status->isOK() ) { throw new RuntimeException( 'Native parser profile parse failed.' ); }
+		$output = $status->getValue();
+		$parser = $output->getExtensionData( 'core:parsoid-version' ) ? 'parsoid' : 'legacy';
+		$requestedParser = $options->getUseParsoid() ? 'parsoid' : 'legacy';
+		return [ 'status' => 'ok', 'title' => $page->title, 'pageId' => (int)$page->pageid,
+			'revisionId' => $revisionId, 'revisionTimestamp' => $page->revisions[0]->timestamp ?? null,
+			'measuredAt' => gmdate( 'c' ), 'source' => 'native-parser-output',
+			'purpose' => $purpose, 'parser' => $parser, 'requestedParser' => $requestedParser,
+			'parserMatchesRequest' => $parser === $requestedParser, 'pageParserCache' => 'bypassed',
+			'contentModel' => $model ] + ParserProfile::read( $output );
+	}
+
+	private function pageProbeTests( string $name, string $purpose = 'canonical' ): array|object {
 		$page = $this->currentPageByTitle( $name, 'ids|timestamp|contentmodel' );
 		if ( $page->status !== 'ok' ) { return $page; }
 		$revisionId = (int)( $page->revisions[0]->revid ?? 0 );
@@ -276,15 +326,24 @@ final class NativeTools {
 		}
 		$wikiPage = $services->getWikiPageFactory()->newFromID( (int)$page->pageid );
 		if ( !$wikiPage ) { return (object)[ 'status' => 'unavailable' ]; }
-		$options = \MediaWiki\Parser\ParserOptions::newFromAnon();
+		$options = $purpose === 'links-update' ? $wikiPage->makeParserOptions( 'canonical' ) : \MediaWiki\Parser\ParserOptions::newFromAnon();
+		if ( $purpose === 'links-update' ) { $options->setUseParsoidForLinksUpdate(); }
 		$status = $services->getParserOutputAccess()->getParserOutput( $wikiPage, $options, $revision,
 			[ \MediaWiki\Page\ParserOutputAccess::OPT_NO_CACHE => true ] );
 		if ( !$status->isOK() ) { throw new RuntimeException( 'ParserProbe page parse failed.' ); }
 		$output = $status->getValue();
+		$observations = \MediaWiki\Extension\ParserProbe\ProbeResults::read( $output );
+		$categories = $output->getCategoryNames();
+		$finalCategories = array_slice( $categories, 0, 100 );
+		$state = RefreshPageLinks::pageState( $wikiPage->getTitle() );
+		$stateMatches = $state !== null && $state['pageId'] === (int)$page->pageid && $state['revisionId'] === $revisionId;
 		return [ 'status' => 'ok', 'title' => $page->title, 'pageId' => (int)$page->pageid,
 			'revisionId' => $revisionId, 'source' => 'native-parser-output',
-			'parser' => $output->getExtensionData( 'core:parsoid-version' ) ? 'parsoid' : 'legacy' ] +
-			\MediaWiki\Extension\ParserProbe\ProbeResults::read( $output );
+			'parser' => $output->getExtensionData( 'core:parsoid-version' ) ? 'parsoid' : 'legacy',
+			'purpose' => $purpose, 'finalCategoryNames' => $finalCategories, 'finalCategoryCount' => count( $categories ),
+			'finalCategoriesComplete' => count( $categories ) === count( $finalCategories ),
+			'storedStateMatchesRevision' => $stateMatches, 'pageLinksUpdated' => $stateMatches ? $state['linksUpdated'] : null,
+			'categoryObservationVersion' => $observations['categoryObservationVersion'] ?? 1 ] + $observations;
 	}
 
 	/** Read chart payloads from the authorized saved revision, not the complete HTML. */
@@ -377,6 +436,10 @@ final class NativeTools {
 
 	/** Inspect effective Data-namespace configuration; never return endpoints or credentials. */
 	private function jsonConfigStatus( array $a ): array {
+		$includeData = $a['includeData'] ?? false;
+		if ( $includeData && ( !isset( $a['title'] ) || !( $a['probe'] ?? false ) ) ) {
+			throw new InvalidArgumentException( 'includeData requires a Data page title and probe=true.' );
+		}
 		if ( !defined( 'NS_DATA' ) ) { return [ 'status' => 'data-namespace-unavailable' ]; }
 		$jc = \MediaWiki\Extension\JsonConfig\JCSingleton::class;
 		$describe = static function ( object $config ): array {
@@ -420,9 +483,48 @@ final class NativeTools {
 				$content = $jc::getContent( $matched );
 				$result['resolution'] = $content ? 'resolved' : 'unresolved';
 				$result['resolvedModel'] = $content ? $content->getModel() : null;
+				if ( $includeData && $content ) {
+					// JsonConfig's local cache is not an authorization boundary. Compare the
+					// cached source to the current authorized revision before revealing it.
+					if ( $config->store ) {
+						$revision = MediaWikiServices::getInstance()->getRevisionLookup()->getRevisionByTitle(
+							$title, 0, \Wikimedia\Rdbms\IDBAccessObject::READ_LATEST );
+						$authorized = $revision && $revision->getId() === (int)( $page->revisions[0]->revid ?? 0 )
+							? $revision->getContent( 'main', \MediaWiki\Revision\RevisionRecord::FOR_THIS_USER,
+								$this->context->getAuthority() ) : null;
+						if ( !$authorized instanceof \MediaWiki\Content\TextContent ||
+							$authorized->getText() !== $content->getText() ) {
+							$result['dataStatus'] = 'local-revision-unconfirmed';
+							return $result;
+						}
+					}
+					$result += self::jsonConfigPayload( $content );
+				}
 			}
 		}
+		if ( $includeData && !isset( $result['dataStatus'] ) ) {
+			$result['dataStatus'] = $result['resolution'];
+		}
 		return $result;
+	}
+
+	/** The same pre-localization data as mw.ext.data.get(title, "_"), before Lua indexing. */
+	public static function jsonConfigPayload( \MediaWiki\Extension\JsonConfig\JCContent $content ): array {
+		$result = [ 'dataStatus' => 'ok', 'dataRepresentation' => 'jsonconfig-before-lua-conversion',
+			'dataLanguage' => '_', 'contentValid' => $content->isValid() ];
+		$payload = [ 'rawData' => $content->getRawData(), 'data' => $content->getData() ];
+		try {
+			$encoded = json_encode( $payload, JSON_THROW_ON_ERROR );
+		} catch ( \JsonException ) {
+			$result['dataStatus'] = 'unserializable';
+			return $result;
+		}
+		$result['dataBytes'] = strlen( $encoded );
+		if ( $result['dataBytes'] > 200000 ) {
+			$result['dataStatus'] = 'too-large';
+			return $result;
+		}
+		return $result + $payload;
 	}
 
 	private function source( array $a ): array {
@@ -556,6 +658,86 @@ final class NativeTools {
 			'returned' => count( array_filter( $items, static fn ( $item ) => $item['status'] === 'ok' ) ) ];
 	}
 
+	/**
+	 * Opt-in multi-content revision inspection. Never renders the revision, and
+	 * never reads a slot's content without the caller's revision visibility rights.
+	 */
+	private function revisionSlots( int $id, bool $metadataOnly ): object {
+		$page = $this->page( $this->query( [
+			'revids' => $id, 'prop' => 'info|revisions', 'inprop' => 'url',
+			'rvprop' => 'ids|timestamp|user|comment|roles|contentmodel|slotsize', 'rvslots' => '*'
+		] ) );
+		$info = $page->revisions[0] ?? null;
+		if ( !$info || (int)( $info->revid ?? 0 ) !== $id ) {
+			throw new RuntimeException( 'Revision unavailable.' );
+		}
+		$services = MediaWikiServices::getInstance();
+		$revision = $services->getRevisionLookup()->getRevisionById( $id );
+		if ( !$revision || $revision->getPageId() !== (int)$page->pageid ||
+			!$this->context->getAuthority()->authorizeRead( 'read', $revision->getPage() ) ) {
+			throw new RuntimeException( 'Revision unavailable or not readable.' );
+		}
+		$authority = $this->context->getAuthority();
+		$visible = $revision->audienceCan( \MediaWiki\Revision\RevisionRecord::DELETED_TEXT,
+			\MediaWiki\Revision\RevisionRecord::FOR_THIS_USER, $authority );
+		// In addition to the page-specific audience check, require the explicit
+		// revision visibility right before exposing source or its origin.
+		$visibility = $revision->getVisibility();
+		if ( $visibility & \MediaWiki\Revision\RevisionRecord::DELETED_TEXT ) {
+			$visible = $visible && ( ( $visibility & \MediaWiki\Revision\RevisionRecord::DELETED_RESTRICTED )
+				? $authority->isAllowedAny( 'suppressrevision', 'viewsuppressed' )
+				: $authority->isAllowed( 'deletedtext' ) );
+		}
+		$registry = $services->getSlotRoleRegistry();
+		$remaining = 500000;
+		$info->slots = $info->slots ?? (object)[];
+		// Native rvslots=* includes roles known to the DB even after deinstallation.
+		foreach ( $info->roles ?? [] as $role ) {
+			$slotInfo = $info->slots->{$role} ?? (object)[];
+			$info->slots->{$role} = $slotInfo;
+			$slotInfo->registered = $registry->isDefinedRole( $role );
+			if ( !$visible ) {
+				$slotInfo->contentStatus = 'hidden';
+				continue;
+			}
+			try {
+				$slot = $revision->getSlot( $role, \MediaWiki\Revision\RevisionRecord::FOR_THIS_USER, $authority );
+				$slotInfo->originRevisionId = $slot->getOrigin();
+				$slotInfo->size = $slot->getSize();
+				$slotInfo->contentmodel = $slot->getModel();
+				if ( $metadataOnly ) {
+					$slotInfo->contentStatus = 'not-requested';
+					continue;
+				}
+				if ( $slotInfo->size > $remaining ) {
+					$slotInfo->contentStatus = 'too-large';
+					continue;
+				}
+				$content = $revision->getContent( $role, \MediaWiki\Revision\RevisionRecord::FOR_THIS_USER, $authority );
+				if ( !$content ) {
+					$slotInfo->contentStatus = 'unavailable';
+					continue;
+				}
+				$format = $content->getDefaultFormat();
+				$source = $content->serialize( $format );
+				if ( !is_string( $source ) || !mb_check_encoding( $source, 'UTF-8' ) ) {
+					$slotInfo->contentStatus = 'unavailable';
+				} elseif ( strlen( $source ) > $remaining ) {
+					$slotInfo->contentStatus = 'too-large';
+				} else {
+					$remaining -= strlen( $source );
+					$slotInfo->contentformat = $format;
+					$slotInfo->content = $source;
+					$slotInfo->contentStatus = 'ok';
+				}
+			} catch ( \Exception ) {
+				// Old role/model implementations may no longer be loadable.
+				$slotInfo->contentStatus = 'unavailable';
+			}
+		}
+		return $page;
+	}
+
 	public function invoke( string $name, object $args ): mixed {
 		$definition = null;
 		foreach ( self::definitions() as $tool ) {
@@ -565,7 +747,7 @@ final class NativeTools {
 			}
 		}
 		if ( !$definition ) {
-			throw new InvalidArgumentException( 'Unknown or unavailable native tool.' );
+			throw new ToolUnavailable();
 		}
 		self::validate( $definition->inputSchema, $args );
 		$a = (array)$args;
@@ -574,6 +756,8 @@ final class NativeTools {
 		$info = [ 'prop' => 'info', 'inprop' => 'url' ];
 		$rev = 'ids|timestamp|user|comment|contentmodel|content';
 		switch ( $name ) {
+			case 'rpl-get-plan-status':
+				return RplIntegration::readPlanStatus( $this->context, $this->localTitle( $a['title'] ) );
 			case 'get-order-log':
 				$config = $this->context->getConfig();
 				$authority = $this->context->getAuthority();
@@ -620,10 +804,14 @@ final class NativeTools {
 				return $this->batchPages( $a );
 			case 'get-page-script-errors':
 				return $this->pageScriptErrors( $a['title'] );
+			case 'get-page-parser-profile':
+				return $this->pageParserProfile( $a['title'], $a['purpose'] ?? 'canonical' );
 			case 'get-page-parser-errors':
 				return $this->pageParserErrors( $a['title'] );
+			case 'pprobe-get-configuration':
+				return ( new ParserProbeConfigurationReader( $this->context ) )->read();
 			case 'pprobe-get-page-tests':
-				return $this->pageProbeTests( $a['title'] );
+				return $this->pageProbeTests( $a['title'], $a['purpose'] ?? 'canonical' );
 			case 'get-page-chart-data':
 				return $this->pageChartData( $a );
 			case 'get-jsonconfig-status':
@@ -664,7 +852,7 @@ final class NativeTools {
 					static fn (): bool => MediaWikiServices::getInstance()->getSearchEngineFactory()->create()
 						instanceof \CirrusSearch\CirrusSearch );
 			case 'get-category-members':
-				$p = [ 'list' => 'categorymembers', 'cmtitle' => $this->title( $a['category'], NS_CATEGORY )->getPrefixedText(),
+				$p = [ 'list' => 'categorymembers', 'cmtitle' => $this->categoryTitle( $a['category'] )->getPrefixedText(),
 					'cmlimit' => $limit, 'cmprop' => 'ids|title|type' ];
 				$group = $a['group'] ?? 'all';
 				if ( $group !== 'all' ) {
@@ -678,6 +866,12 @@ final class NativeTools {
 				return $this->browse( $this->source( $a ) + [ 'prop' => 'revisions', 'rvlimit' => $limit,
 					'rvprop' => 'ids|timestamp|user|comment' ], $a, 'rvcontinue' );
 			case 'get-revision':
+				if ( $a['includeSlots'] ?? false ) {
+					return $this->revisionSlots( $a['revisionId'], $a['metadataOnly'] ?? false );
+				}
+				if ( $a['metadataOnly'] ?? false ) {
+					$rev = 'ids|timestamp|user|comment|contentmodel';
+				}
 				return $this->page( $this->query( [ 'revids' => $a['revisionId'], 'prop' => 'info|revisions',
 					'inprop' => 'url', 'rvprop' => $rev, 'rvslots' => 'main' ] ) );
 			case 'compare-pages':

@@ -63,6 +63,7 @@ export function supervisorSession({ wikiUrl, actionFor, approvalCache, now = Dat
 	let pending;
 	let active;
 	let running;
+	let failure = 'connection-required';
 
 	const validExpiration = expiresAt => Number.isSafeInteger(expiresAt) && expiresAt * 1000 > now();
 	const validLink = href => {
@@ -78,23 +79,29 @@ export function supervisorSession({ wikiUrl, actionFor, approvalCache, now = Dat
 	async function isActive() {
 		const approval = active;
 		if (!approval) return false;
+		if (!validExpiration(approval.expiresAt)) {
+			failure = 'approval-expired'; active = undefined; return false;
+		}
 		const status = await handshake(actionFor(approval.proof), 'connection-claim');
 		if (active !== approval) return false;
 		if (status.status === 'active') {
 			approval.expiresAt = status.expiresAt;
+			if (!validExpiration(approval.expiresAt)) { failure = 'approval-expired'; active = undefined; return false; }
+			failure = 'connection-required';
 			return true;
 		}
+		failure = 'approval-required';
 		active = undefined;
 		return false;
 	}
 
 	async function check({ renew, locale }) {
 		const saved = await approvalCache?.read().catch(() => undefined);
-		if (typeof saved?.proof === 'string' && proofPattern.test(saved.proof) && validExpiration(saved.expiresAt)) {
+		if (typeof saved?.proof === 'string' && proofPattern.test(saved.proof) && Number.isSafeInteger(saved.expiresAt)) {
 			if (saved.display?.status === 'pending' && validLink(saved.display.approvalUrl) &&
 				saved.display.expiresAt === saved.expiresAt && saved.display.code === saved.proof.slice(24, 32)) {
 				pending = saved;
-			} else if (!saved.display) {
+			} else if (!saved.display && validExpiration(saved.expiresAt)) {
 				active = saved;
 				pending = undefined;
 			}
@@ -107,10 +114,16 @@ export function supervisorSession({ wikiUrl, actionFor, approvalCache, now = Dat
 				pending = undefined;
 				return { status: 'active', ...active, approval: 'new' };
 			}
-			if (claim.status === 'pending' && validExpiration(pending.expiresAt)) return pending.display;
+			if (claim.status === 'pending') {
+				if (Number.isSafeInteger(claim.expiresAt) && validExpiration(claim.expiresAt)) {
+					pending.expiresAt = claim.expiresAt; pending.display.expiresAt = claim.expiresAt; await save(pending);
+				}
+				if (validExpiration(pending.expiresAt)) return pending.display;
+			}
+			const expired = !validExpiration(pending.expiresAt);
 			pending = undefined;
 			await save({});
-			return { status: 'closed' };
+			return { status: expired ? 'expired' : 'closed' };
 		}
 		if (!renew && await isActive()) return { status: 'active', ...active, approval: 'reused' };
 		active = undefined;
@@ -140,6 +153,7 @@ export function supervisorSession({ wikiUrl, actionFor, approvalCache, now = Dat
 
 	return {
 		isActive,
+		failureReason: () => failure,
 		async connect({ waitSeconds = 0, signal, fresh: renew = false, locale } = {}) {
 			const deadline = now() + waitSeconds * 1000;
 			for (;;) {

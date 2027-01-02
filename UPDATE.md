@@ -1,12 +1,22 @@
-# Upgrade User AI to 0.6.6
+# Upgrade User AI to 0.6.18
 
 [Deutsch](UPDATE.de.md) · [First installation](README.md#first-installation)
 
 The previous public release (0.3.4-beta) uses a local order engine and legacy tool catalogue. UAI 0.6.0 instead maintains the catalogue and order data in the wiki. We recommend clean software replacement **without deleting existing database tables**.
 
-## From 0.6.0–0.6.5
+## From 0.6.x (including public 0.6.6)
 
-Stop active orders safely and preserve the database and configuration. Replace the UserAI directory with 0.6.6; run `php maintenance/run.php rebuildLocalisationCache --force`, restart persistent PHP/job processes and reconnect the restarted AI client. No new UAI database migration, configuration or MCP adapter update is required. For optional RPL maintenance install RPL separately, follow its own database upgrade instructions, grant the intended rights and retain the OAuth `editpage` grant. The 0.5.0 adapter is unchanged.
+1. Complete or safely stop ongoing orders; verify any uncertain writes. Back up the database, configuration, extension and adapter. Close the AI client.
+2. Replace the extension directory with UserAI 0.6.18, rebuild localization with `php maintenance/run.php rebuildLocalisationCache --force` and restart persistent PHP/job processes. No additional UAI SQL schema change since 0.6.6.
+3. If the installed MCP version is older than 0.5.2, update it together with the wiki extension from the extracted release:
+
+   ```sh
+   bash server/update.sh "/path/to/installed/server"
+   ```
+
+   Use the actual installed adapter directory. The script stages code and npm dependencies, preserves a backup and leaves private connection settings untouched.
+4. Restart the AI client, connect and approve the connection if required. Pending approval is a normal wait state; no other wiki access or automatic replay after a genuine failure.
+5. For optional RPL maintenance follow the RPL upgrade instructions. With RPL 0.6.0+ grant intended `refreshpagelinks` and `refreshpagelinks-batch` rights; verify OAuth and native grants before making any changes. RPL 0.6.3+ enables the family dependency scopes. No blanket right expansion.
 
 ## Previous public 0.3.4-beta / older UAI installations
 
@@ -24,7 +34,7 @@ Stop active orders safely and preserve the database and configuration. Replace t
 5. On the local client machine make a fresh adapter installation into an unused directory, e.g.:
 
    ```sh
-   ./install.command --target "$HOME/Applications/UserAI-0.6.6" \
+   ./install.command --target "$HOME/Applications/UserAI-0.6.18" \
       --previous "$HOME/Applications/UserAI" --connector userai --replace-connector
    ```
 
@@ -35,13 +45,7 @@ If the migration fails after database changes, restore the coordinated pre-upgra
 
 ## From 0.6.0-alpha.14
 
-Replace the extension directory with 0.6.6, rebuild localization, restart persistent processes and reconnect. No database update or new configuration is needed from that exact version. The generic adapter 0.5.0-alpha.1 already supports its catalogue. To synchronize version labels, update the local adapter to 0.5.0:
-
-```sh
-bash server/update.sh "/path/to/installed/server"
-```
-
-Close the client first; the script stages the new source and npm dependencies, preserves a backup, and leaves the private launcher configuration untouched. Restart the client. A clean installation is optional for this already-generic adapter.
+Follow the 0.6.x steps above, including the adapter update to 0.5.2. The historical schema transition to 0.6.6 was tested without additional database changes for that exact alpha.14 installation.
 
 ## Tested scope
 
